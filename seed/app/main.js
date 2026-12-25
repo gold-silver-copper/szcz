@@ -54,7 +54,7 @@ function showPlace() {
 // --- drawing
 
 const results = new Map() // tool call id -> where its result goes
-let speaker = null
+let steps = null // the tool calls in a row, folded into one line
 let live = null
 
 function follow(change) {
@@ -64,41 +64,44 @@ function follow(change) {
   if (atEnd) page.scrollTop = page.scrollHeight
 }
 
-function speak(name) {
-  if (speaker !== name) log.append(element('h2', { textContent: name }))
-  speaker = name
+/** Replaces the name of the current step by how many there were. */
+function endSteps() {
+  if (!steps) return
+  const calls = [...steps.children].slice(1)
+  const failed = calls.filter(call => call.dataset.failed).length
+  steps.firstChild.textContent = `${calls.length} step${calls.length === 1 ? '' : 's'}${failed ? `, ${failed} failed` : ''}`
+  steps = null
 }
 
 function drawCall({ id, name, args }) {
   let input = {}
   try { input = JSON.parse(args || '{}') } catch {}
   const about = input.path ?? input.note ?? input.code?.trim().split('\n')[0] ?? ''
-  const summary = element('summary', {}, `${name} `, element('code', { textContent: about.length > 70 ? about.slice(0, 70) + '…' : about }))
-  const details = element('details', {}, summary)
-  if (name === 'edit') details.append(element('pre', {}, element('del', { textContent: input.old_text }), '\n', element('ins', { textContent: input.new_text })))
-  else if (input.code ?? input.content) details.append(element('pre', {}, element('code', { textContent: input.code ?? input.content })))
-  results.set(id, details)
-  log.append(details)
+  const title = `${name} ${about.length > 60 ? about.slice(0, 60) + '…' : about}`
+  const call = element('details', {}, element('summary', { textContent: title }))
+  if (name === 'edit') call.append(element('pre', {}, element('del', { textContent: input.old_text }), '\n', element('ins', { textContent: input.new_text })))
+  else if (input.code ?? input.content) call.append(element('pre', { textContent: input.code ?? input.content }))
+  results.set(id, call)
+  if (!steps) log.append(steps = element('details', {}, element('summary')))
+  steps.firstChild.textContent = title
+  steps.append(call)
 }
 
 function drawEntry(entry) {
   if (entry.role === 'tool') {
-    const details = results.get(entry.id)
-    if (entry.error) details?.querySelector('summary').append(' ', element('strong', { textContent: 'failed' }))
-    return details?.append(element('pre', {}, element('samp', { textContent: entry.text })))
+    const call = results.get(entry.id)
+    if (entry.error && call) { call.dataset.failed = true; call.firstChild.append(' (failed)') }
+    return call?.append(element('pre', { textContent: entry.text }))
   }
-  if (entry.role === 'user') {
-    speak(entry.text.startsWith('[kernel]') ? 'Kernel' : 'You')
-    return log.append(element('p', { textContent: entry.text, style: 'white-space: pre-wrap' }))
-  }
-  speak('szcz')
+  if (entry.role === 'user' || entry.text) endSteps()
+  if (entry.role === 'user') return log.append(element('h2', { textContent: entry.text, style: 'white-space: pre-wrap' }))
   if (entry.text) log.append(html(entry.text))
   entry.calls.forEach(drawCall)
 }
 
 function drawDelta(delta) {
   if (!live) {
-    speak('szcz')
+    endSteps()
     live = { text: '', node: element('div'), drawn: true }
     log.append(live.node)
   }
@@ -109,28 +112,20 @@ function drawDelta(delta) {
   requestAnimationFrame(() => { current.drawn = true; follow(() => current.node.replaceChildren(html(current.text))) })
 }
 
-function drawUsage() {
-  let [sent, received] = [0, 0]
-  for (const { usage } of chat.transcript) { sent += (usage?.input ?? 0) + (usage?.cached ?? 0); received += usage?.output ?? 0 }
-  $('usage').textContent = sent ? `${sent.toLocaleString()} tokens sent, ${received.toLocaleString()} received` : ''
-}
-
 async function draw() {
   log.replaceChildren()
   results.clear()
-  speaker = live = null
+  steps = live = null
   chat.transcript.forEach(drawEntry)
-  drawUsage()
+  endSteps()
   const index = await kernel.kv.get('chats') ?? []
-  $('chats').replaceChildren(...index.length
-    ? index.map(({ id, title }) => element('li', {}, element('a', { href: kernel.route.href(id), target: '_top', textContent: title })))
-    : [element('li', { textContent: 'None yet' })])
+  $('chats').replaceChildren(...index.map(({ id, title }) => element('li', {}, element('a', { href: kernel.route.href(id), target: '_top', textContent: title }))))
   showPlace()
   document.scrollingElement.scrollTop = chat.transcript.length ? document.scrollingElement.scrollHeight : 0
 }
 
 function showError(error) {
-  const box = element('p', { role: 'alert' }, element('strong', { textContent: 'Error: ' }), error.message)
+  const box = element('p', { role: 'alert' }, error.message)
   if (/usage_limit/.test(error.code)) box.append(' ', element('a', { href: 'https://chatgpt.com/settings/usage', target: '_blank', rel: 'noopener', textContent: 'Manage usage' }))
   follow(() => log.append(box))
 }
@@ -154,7 +149,7 @@ async function go() {
   const controller = running = new AbortController()
   const mine = chat
   const current = work => (...args) => { if (chat === mine) work(...args) }
-  $('working').hidden = $('stop').hidden = false
+  $('stop').hidden = false
   try {
     const { selected } = await kernel.llm.models()
     if (!selected) throw new Error('This account has no usable models.')
@@ -168,14 +163,13 @@ async function go() {
         entry: current(entry => follow(() => {
           if (entry.role === 'assistant') { live?.node.remove(); live = null }
           drawEntry(entry)
-          drawUsage()
         })),
       },
     })
   } catch (error) {
     if (!controller.signal.aborted) current(showError)(error)
   } finally {
-    if (running === controller) { running = null; $('working').hidden = $('stop').hidden = true }
+    if (running === controller) { running = null; $('stop').hidden = true; endSteps() }
   }
 }
 
@@ -194,12 +188,12 @@ addEventListener('keydown', event => { if (event.key === 'Escape' && !event.isCo
 // --- account
 
 async function showModels() {
-  $('model').hidden = true
+  $('models').hidden = true
   if (!kernel.llm.status().signedIn) return
   try {
     const { models, selected } = await kernel.llm.models()
     $('models').replaceChildren(...models.map(({ id, label }) => new Option(label, id, false, id === selected)))
-    $('model').hidden = false
+    $('models').hidden = false
   } catch (error) { if (kernel.mode !== 'probe') showError(error) }
 }
 $('models').onchange = () => kernel.llm.selectModel($('models').value)

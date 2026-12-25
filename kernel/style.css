@@ -1,10 +1,20 @@
 /* The browser's own styles do the rest. */
-:root { color-scheme: light dark; }
+:root { color-scheme: light dark; --grey: color-mix(in srgb, CanvasText 60%, Canvas); font: 17px/1.6 system-ui, sans-serif; }
 [hidden] { display: none !important; }
 body { margin: 0; height: 100dvh; display: flex; flex-direction: column; }
-nav { padding: .5em 1em; }
+nav { display: flex; flex-wrap: wrap; gap: 0 1.5rem; padding: .8rem 1.5rem; }
+nav b { font-weight: inherit; }
+nav a, nav button { color: var(--grey); text-decoration: none; }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; text-underline-offset: .2em; }
+nav a:hover, nav button:hover { color: CanvasText; }
+nav output:empty, nav span:empty { display: none; }
 main { flex: 1; position: relative; }
 iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
 iframe.waiting { visibility: hidden; }
 main p { padding: 0 1em; }
-dialog { max-width: 32em; overflow-wrap: anywhere; }
+dialog { box-sizing: border-box; max-width: 34rem; max-height: 90dvh; padding: 2rem; border: 1px solid var(--grey); overflow-wrap: anywhere; }
+h2, h3 { font-size: 1em; font-weight: 600; margin: 0; }
+h3 { margin-top: 1.5rem; }
+dialog p, dialog ol { margin: 0 0 .8rem; }
+dialog a { color: inherit; text-underline-offset: .2em; }
+input { font: inherit; }

@@ -9,28 +9,24 @@
 </head>
 <body>
   <header id="intro">
-    <h1>This page can rewrite itself</h1>
-    <p>It is a coding agent made of plain HTML, CSS and JavaScript. Ask for a change and it edits its own files. It starts out this simple so that you can turn it into anything.</p>
+    <h1>This page can rewrite itself.</h1>
+    <p>Ask for a change and it edits its own code.</p>
   </header>
 
   <main id="log"></main>
 
   <form id="composer">
-    <p><progress id="working" aria-label="Working" hidden></progress></p>
-    <p><textarea id="input" rows="3" aria-label="Message" required></textarea></p>
+    <p><textarea id="input" rows="1" aria-label="Message" placeholder="What should it become?" required></textarea></p>
     <p>
-      <button id="send">Send</button>
+      <select id="models" aria-label="Model" hidden></select>
       <button id="stop" type="button" hidden>Stop</button>
-      <label id="model" hidden>Model: <select id="models"></select></label>
-      <small id="usage"></small>
+      <button id="send">Send</button>
     </p>
   </form>
 
-  <section id="home">
-    <h2>Try</h2>
+  <nav id="home">
     <ul id="ideas"></ul>
-    <h2>Chats</h2>
     <ul id="chats"></ul>
-  </section>
+  </nav>
 </body>
 </html>

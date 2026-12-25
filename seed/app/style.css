@@ -1,5 +1,23 @@
-/* The browser's own styles do the rest. */
-:root { color-scheme: light dark; }
-body { max-width: 45em; margin: auto; padding: 0 1em 1em; overflow-wrap: anywhere; }
-textarea { box-sizing: border-box; width: 100%; font: inherit; }
+/* One font, one size, one grey. */
+:root { color-scheme: light dark; --grey: color-mix(in srgb, CanvasText 60%, Canvas); font: 17px/1.6 system-ui, sans-serif; }
+body { max-width: 36rem; margin: 12vh auto; padding: 0 1.5rem; overflow-wrap: anywhere; }
+[hidden] { display: none !important; }
+h1, h2, h3, h4, button, select, textarea, code, pre, small { font: inherit; }
+h1, h2, h3, h4 { font-weight: 600; margin: 0; }
+h2 { margin-top: 3rem; }
+p, ul, ol, pre, table, figure { margin: 0 0 1rem; }
+a { color: inherit; text-underline-offset: .2em; text-decoration-color: var(--grey); }
+code, pre { font-family: ui-monospace, monospace; font-size: .88em; }
 pre { white-space: pre-wrap; }
+details, button, select, header p { color: var(--grey); }
+summary { list-style: none; cursor: pointer; }
+summary::-webkit-details-marker { display: none; }
+details details, details pre { margin-left: 1rem; }
+button, select { border: 0; padding: 0; background: none; appearance: none; cursor: pointer; }
+button:hover, select:hover, summary:hover { color: CanvasText; }
+option { background: Canvas; color: CanvasText; }
+textarea { width: 100%; padding: 0; border: 0; outline: 0; resize: none; background: none; field-sizing: content; }
+form { margin: 3rem 0; }
+form p { display: flex; gap: 1.5rem; }
+form:invalid #send { visibility: hidden; }
+#home ul { padding: 0; list-style: none; }
