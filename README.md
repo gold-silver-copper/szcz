@@ -4,7 +4,7 @@ A coding agent that lives in a web page and rewrites itself.
 
 Sign in and tell it what to become. It edits its own JavaScript, tests the result out of sight, and swaps itself for the new version while the chat goes on. No build step, no dependencies.
 
-It starts as a plain HTML document, close to what a browser shows with no CSS at all. Chats are links, tool calls are `<details>`, edits are `<del>` and `<ins>`, and the model answers in HTML. What it becomes is up to you.
+It starts as a simple HTML document. The picture on top is its own source code turned on its side, one element for each line, and the page's colour comes from the same text, so every version looks a little different. Chats are links, tool calls are `<details>`, edits are `<del>` and `<ins>`, and the model answers in HTML.
 
 ## Start
 

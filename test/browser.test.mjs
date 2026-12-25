@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdir, mkdtemp } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, afterEach, before, beforeEach, test } from 'node:test'
@@ -124,7 +124,7 @@ test('code runs in the page and in a worker', async () => {
   await agent().getByText('Ran.').waitFor()
   await agent().locator('#shown').waitFor()
   const results = last(server.mock.requests).messages.filter(message => message.role === 'tool').map(message => message.content)
-  assert.equal(results[0], 'hi\n8')
+  assert.equal(results[0], 'hi\n9')
   assert.match(results[1], /undefined[^]*from worker/)
 })
 
@@ -177,11 +177,14 @@ test('answers are HTML that cannot do anything', async () => {
   ]
   await say('answer me')
   await agent().getByText('end', { exact: true }).waitFor()
-  await agent().locator('#working').waitFor({ state: 'hidden' })
+  await agent().locator('#stop').waitFor({ state: 'hidden' })
   await page.screenshot({ path: `shots/${name}-answer.png` })
   await page.emulateMedia({ colorScheme: 'dark' })
   await agent().locator('details').nth(2).locator('summary').click()
   await page.screenshot({ path: `shots/${name}-answer-dark.png` })
+  await page.setViewportSize({ width: 390, height: 780 })
+  await page.screenshot({ path: `shots/${name}-phone.png` })
+  assert.equal(await agent().locator('html').evaluate(root => root.scrollWidth > root.clientWidth), false, 'no sideways scrolling')
   assert.equal(await page.evaluate(() => window.hit), undefined)
   assert.deepEqual(requests.filter(url => url.includes('evil')), [])
   const main = agent().locator('#log')
@@ -191,6 +194,27 @@ test('answers are HTML that cannot do anything', async () => {
   assert.equal(await main.locator('svg rect').count(), 1)
   assert.match(await agent().locator('details').nth(1).locator('summary').innerText(), /failed/)
   assert.equal(await main.locator('del').innerText(), 'restyle freely')
+})
+
+test('the picture is the source code, and follows it', async () => {
+  await open()
+  const bars = () => agent().locator('#self i').count()
+  const hue = () => agent().locator('html').evaluate(root => root.style.getPropertyValue('--hue'))
+  const [lines, colour] = [await bars(), await hue()]
+  const files = JSON.parse(await readFile('seed/manifest.json', 'utf8'))
+  const texts = await Promise.all(files.map(path => readFile(`seed/${path}`, 'utf8')))
+  assert.equal(lines, texts.reduce((sum, text) => sum + text.trimEnd().split('\n').length, 0))
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await page.waitForTimeout(1000)
+  await page.screenshot({ path: `shots/${name}-start-dark.png` })
+  await page.emulateMedia({ colorScheme: 'light' })
+  await page.screenshot({ path: `shots/${name}-start.png` })
+  await connect()
+  server.mock.script = [{ calls: [['write', { path: 'app/new.js', content: 'one\ntwo\nthree' }]] }, { text: '<p>Grown.</p>' }]
+  await say('grow')
+  await agent().getByText('Grown.').waitFor()
+  assert.equal(await bars(), lines + 3)
+  assert.notEqual(await hue(), colour)
 })
 
 test('safe mode runs the original', async () => {

@@ -165,3 +165,8 @@ test('every shipped file is listed and every listed file exists', async () => {
   for (const [, path] of worker.match(/const SHELL = \[(.*)\]/)[1].matchAll(/'([^']+)'/g)) await access(at(path))
   for (const name of await readdir(at('kernel'))) assert.ok(worker.includes(`'kernel/${name}'`), name)
 })
+
+test('the look stays under 4 KB', async () => {
+  const sizes = await Promise.all(['style.css', 'self.js'].map(async name => (await readFile(new URL(`../seed/app/${name}`, import.meta.url))).length))
+  assert.ok(sizes[0] + sizes[1] <= 4096, `${sizes[0]} + ${sizes[1]} bytes`)
+})

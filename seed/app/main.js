@@ -1,6 +1,7 @@
 import { run } from './agent.js'
 import { html } from './html.js'
 import { systemPrompt } from './prompt.js'
+import { drawSelf } from './self.js'
 import { tools } from './tools.js'
 
 const kernel = parent.szcz.connect(window)
@@ -48,6 +49,7 @@ async function save(saved) {
 function showPlace() {
   const started = chat.transcript.length > 0
   $('intro').hidden = $('home').hidden = started
+  $('self').classList.toggle('small', started)
   kernel.route.title(started ? chat.title : '')
 }
 
@@ -89,14 +91,19 @@ function drawEntry(entry) {
   }
   if (entry.role === 'user') {
     speak(entry.text.startsWith('[kernel]') ? 'Kernel' : 'You')
-    return log.append(element('p', { textContent: entry.text, style: 'white-space: pre-wrap' }))
+    return log.append(element('p', { className: 'said', textContent: entry.text, style: 'white-space: pre-wrap' }))
   }
   speak('szcz')
   if (entry.text) log.append(html(entry.text))
   entry.calls.forEach(drawCall)
 }
 
+// The light on the picture moves with every piece of text that arrives.
+let light = 0
+const shine = () => $('self').style.setProperty('--light', light += 2)
+
 function drawDelta(delta) {
+  shine()
   if (!live) {
     speak('szcz')
     live = { text: '', node: element('div'), drawn: true }
@@ -154,7 +161,9 @@ async function go() {
   const controller = running = new AbortController()
   const mine = chat
   const current = work => (...args) => { if (chat === mine) work(...args) }
-  $('working').hidden = $('stop').hidden = false
+  $('stop').hidden = false
+  $('self').classList.add('busy')
+  const pulse = setInterval(shine, 500) // also while it thinks without writing
   try {
     const { selected } = await kernel.llm.models()
     if (!selected) throw new Error('This account has no usable models.')
@@ -169,13 +178,15 @@ async function go() {
           if (entry.role === 'assistant') { live?.node.remove(); live = null }
           drawEntry(entry)
           drawUsage()
+          if (entry.role === 'tool') drawSelf($('self'), kernel.fs)
         })),
       },
     })
   } catch (error) {
     if (!controller.signal.aborted) current(showError)(error)
   } finally {
-    if (running === controller) { running = null; $('working').hidden = $('stop').hidden = true }
+    clearInterval(pulse)
+    if (running === controller) { running = null; $('stop').hidden = true; $('self').classList.remove('busy') }
   }
 }
 
@@ -209,6 +220,7 @@ kernel.llm.onChange(showModels)
 
 $('ideas').append(...IDEAS.map(text => element('li', {}, element('button', { type: 'button', textContent: text, onclick: () => submit(text) }))))
 kernel.route.onChange(openChat)
+await drawSelf($('self'), kernel.fs)
 await openChat()
 showModels()
 kernel.ready()

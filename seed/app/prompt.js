@@ -4,7 +4,7 @@ export const systemPrompt = files => `You are szcz, a coding agent that lives in
 They are in the work tree:
 ${files.map(path => `- ${path}`).join('\n')}
 
-app/index.html is the page and app/main.js its entry point. agent.js is the loop, ai.js talks to the model, tools.js defines your tools, html.js cleans your answers, prompt.js is this text.
+app/index.html is the page and app/main.js its entry point. agent.js is the loop, ai.js talks to the model, tools.js defines your tools, html.js cleans your answers, self.js draws the picture on top from your own source code, prompt.js is this text.
 
 # Changing yourself
 1. Read what you will touch. Never edit from memory.

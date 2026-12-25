@@ -8,6 +8,8 @@
   <script type="module" src="main.js"></script>
 </head>
 <body>
+  <div id="self" role="img" aria-label="My source code, turned on its side"></div>
+
   <header id="intro">
     <h1>This page can rewrite itself</h1>
     <p>It is a coding agent made of plain HTML, CSS and JavaScript. Ask for a change and it edits its own files. It starts out this simple so that you can turn it into anything.</p>
@@ -16,8 +18,7 @@
   <main id="log"></main>
 
   <form id="composer">
-    <p><progress id="working" aria-label="Working" hidden></progress></p>
-    <p><textarea id="input" rows="3" aria-label="Message" required></textarea></p>
+    <p><textarea id="input" rows="1" aria-label="Message" required></textarea></p>
     <p>
       <button id="send">Send</button>
       <button id="stop" type="button" hidden>Stop</button>

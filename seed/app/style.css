@@ -1,5 +1,44 @@
-/* The browser's own styles do the rest. */
-:root { color-scheme: light dark; }
-body { max-width: 45em; margin: auto; padding: 0 1em 1em; overflow-wrap: anywhere; }
-textarea { box-sizing: border-box; width: 100%; font: inherit; }
-pre { white-space: pre-wrap; }
+/* One colour, whose hue is computed from the source code. See self.js. */
+:root {
+  color-scheme: light dark;
+  --hue: 40;
+  --color: light-dark(oklch(52% .19 var(--hue)), oklch(76% .15 var(--hue)));
+  accent-color: var(--color);
+  font: 18px/1.6 system-ui, sans-serif;
+}
+body { max-width: 42rem; margin: auto; padding: 0 1rem 4rem; overflow-wrap: anywhere; }
+[hidden] { display: none !important; }
+a, summary::marker, strong { color: var(--color); }
+:focus-visible { outline: 2px solid var(--color); outline-offset: 4px; }
+
+/* The picture spans the window and dips under the light while the model writes. */
+#self {
+  --light: 0;
+  display: flex; align-items: end; gap: .4vw;
+  height: 34vh; width: 100vw; margin-left: calc(50% - 50vw);
+  overflow: hidden;
+  transition: height .8s;
+}
+#self.small { height: 14vh; }
+#self span { flex: 1 1 0; min-width: 0; height: 100%; display: flex; align-items: end; color: oklch(from var(--color) l c calc(h + 25 * sibling-index())); }
+#self i {
+  flex: 1; min-width: 0; background: currentcolor;
+  height: calc(var(--size) * 100%); margin-bottom: calc(var(--from) * 34vh);
+  transition: height .8s, margin .8s;
+}
+#self.busy { mask: linear-gradient(90deg, #0003 35%, #000, #0003 65%) calc(var(--light) * 1%) 0 / 300% 100%; transition: height .8s, mask-position .5s linear; }
+
+h1 { font-size: clamp(3rem, 13vw, 6.5rem); line-height: .92; letter-spacing: -.05em; margin: 3rem 0 2rem; text-wrap: balance; }
+h2 { font-size: 1rem; margin: 3rem 0 0; color: var(--color); }
+.said { font-size: 2rem; line-height: 1.2; letter-spacing: -.02em; font-weight: 600; margin: 0 0 1.5rem; }
+summary, small, label { font-size: .85rem; }
+pre { white-space: pre-wrap; font-size: .8rem; line-height: 1.5; }
+ul { padding: 0; list-style: none; }
+main ul { padding-left: 1.2em; list-style: disc; }
+
+button, select { font: inherit; font-size: .9rem; color: inherit; background: none; border: 1px solid; border-radius: 9em; padding: .25em 1em; }
+button:hover { color: var(--color); }
+#ideas button { border: 0; padding: .2em 0; font-size: 1.15rem; text-align: left; }
+textarea { box-sizing: border-box; width: 100%; font: inherit; font-size: 1.3rem; background: none; border: 0; border-bottom: 2px solid var(--color); border-radius: 0; outline: 0 !important; resize: none; field-sizing: content; caret-color: var(--color); padding: .5em 0; }
+
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

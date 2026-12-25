@@ -114,10 +114,18 @@ function closeFrame(frame) {
   frame.el.remove()
 }
 
-function show(frame) {
-  for (const other of [...frames]) if (other !== frame) closeFrame(other)
-  frame.el.className = ''
-  statusLine.hidden = true
+async function show(frame) {
+  const swap = () => {
+    for (const other of [...frames]) if (other !== frame) closeFrame(other)
+    frame.el.className = ''
+    statusLine.hidden = true
+  }
+  // One version melts into the next, where the browser can do that.
+  if (frames.size > 1 && document.startViewTransition) {
+    const melt = document.startViewTransition(swap)
+    melt.ready.catch(() => {}) // skipped, for example in a background tab
+    await melt.updateCallbackDone
+  } else swap()
   // A frame cannot take the focus while it is hidden, so what the agent asked for at start was lost.
   if (!document.querySelector('dialog')) frame.el.contentDocument.querySelector('textarea, input:not([type=hidden]), [contenteditable]')?.focus()
 }
@@ -163,7 +171,7 @@ async function bootSafe() {
   document.getElementById('mode').textContent = 'Safe mode: running the original'
   const frame = openFrame('safe')
   await frame.ready
-  show(frame)
+  await show(frame)
 }
 
 function leaveSafeMode() {
