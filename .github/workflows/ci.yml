@@ -15,7 +15,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with: { node-version: 24 }
-      - run: node --test test/unit.test.mjs
+      - run: node --test test/unit.test.mjs test/local.test.mjs
   browser:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -41,7 +41,7 @@ jobs:
     environment: { name: github-pages, url: '${{ steps.pages.outputs.page_url }}' }
     steps:
       - uses: actions/checkout@v7
-      - run: mkdir _site && cp -r index.html sw.js kernel auth seed _site/
+      - run: mkdir _site && cp -r index.html sw.js kernel seed _site/
       - uses: actions/upload-pages-artifact@v5
       - id: pages
         uses: actions/deploy-pages@v5

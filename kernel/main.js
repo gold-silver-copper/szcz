@@ -2,7 +2,7 @@
 // changes before they go live, keeps versions, and holds the credentials.
 import * as store from './store.js'
 import { createAccounts } from './accounts.js'
-import { signInPanel, toast, versionsPanel } from './panels.js'
+import { signInPanel, toast, versionsPanel, welcome } from './panels.js'
 
 const PROBE_MS = 8000
 const LIVE_MS = 10000
@@ -82,7 +82,6 @@ function api(frame) {
       const work = await store.tree('work')
       if (!tested || !store.same(tested, work)) throw new Error('The files changed since they were tested. Call check again.')
       await store.publish(String(label || 'Untitled change').slice(0, 120), work)
-      navigator.storage?.persist?.() // Firefox asks the user, so not before there is something to keep
       leaveSafeMode()
       await bootLive()
     },
@@ -111,7 +110,8 @@ function show(frame) {
   for (const other of [...frames]) if (other !== frame) closeFrame(other)
   frame.el.className = ''
   statusLine.hidden = true
-  frame.el.contentWindow.focus()
+  // A frame cannot take the focus while it is hidden, so what the agent asked for at start was lost.
+  if (!document.querySelector('dialog')) frame.el.contentDocument.querySelector('textarea, input:not([type=hidden]), [contenteditable]')?.focus()
 }
 
 const seconds = ms => `${ms / 1000} seconds`
@@ -224,7 +224,9 @@ async function start() {
   if (!await store.tree('live')) await store.plant('Original', await latestSeed())
   if (new URLSearchParams(location.search).has('safe')) await bootSafe()
   else await bootLive()
-  if (!accounts.status().signedIn && !document.querySelector('dialog')) signInPanel(accounts)
+  if (accounts.event?.kind === 'new') welcome()
+  else if (accounts.event?.kind === 'error') signInPanel(accounts, accounts.event.message)
+  else if (!accounts.status().signedIn && !document.querySelector('dialog')) signInPanel(accounts)
   followSite().catch(error => console.warn('No site update:', error))
 }
 

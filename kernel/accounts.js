@@ -1,7 +1,7 @@
 import * as siwc from './siwc.js'
 
 export const PROVIDERS = {
-  chatgpt: { label: 'ChatGPT plan', wire: 'responses', base: siwc.RESOURCE },
+  chatgpt: { label: 'ChatGPT plan', wire: 'responses', base: './local/openai' },
   openai: { label: 'OpenAI key', wire: 'responses', base: 'https://api.openai.com/v1' },
   anthropic: { label: 'Claude key', wire: 'messages', base: 'https://api.anthropic.com/v1' },
   gemini: { label: 'Gemini key', wire: 'chat', base: 'https://generativelanguage.googleapis.com/v1beta/openai' },
@@ -18,24 +18,30 @@ export function guessProvider(key) {
 }
 
 const ENDPOINT = { responses: '/responses', chat: '/chat/completions', messages: '/messages' }
-const REFRESH_EARLY = 5 * 60 * 1000
+const LOCAL = { 'x-szcz': '1' }
 
 const read = (name, fallback) => { try { return JSON.parse(localStorage.getItem('szcz.' + name)) ?? fallback } catch { return fallback } }
 const write = (name, value) => localStorage.setItem('szcz.' + name, JSON.stringify(value))
 
 export async function createAccounts(onChange) {
   const send = fetch.bind(window) // before any agent code runs
-  let session = await takeStash()
-  let refreshing = null
   let modelCache = null
-  if (read('active') === 'chatgpt' && !session) write('active', null)
-
-  addEventListener('pagehide', () => { if (session) navigator.serviceWorker.controller?.postMessage({ type: 'stash', value: session }) })
-  addEventListener('pageshow', event => { if (event.persisted) takeStash() })
+  // What szcz.js says about ChatGPT, or null on a hosted page, which cannot use a plan.
+  let local = null
+  async function askLocal() {
+    if (location.hostname !== '127.0.0.1') return
+    const response = await send('./local/status', { headers: LOCAL }).catch(() => null)
+    local = response?.ok ? await response.json() : null
+  }
+  await askLocal()
+  const event = local?.event
+  if (event && event.kind !== 'error') write('active', 'chatgpt')
+  if (read('active') === 'chatgpt' && !local?.signedIn) write('active', null)
+  if (!read('active') && local?.signedIn) write('active', 'chatgpt')
 
   const provider = () => read('active')
   const changed = () => { modelCache = null; onChange() }
-  const credential = () => provider() === 'chatgpt' ? session : read('keys', {})[provider()]
+  const credential = () => provider() === 'chatgpt' ? (local?.signedIn ? local : null) : read('keys', {})[provider()]
 
   function status() {
     const name = provider()
@@ -44,31 +50,13 @@ export async function createAccounts(onChange) {
     return {
       signedIn: true, provider: name, wire: PROVIDERS[name].wire, model: read('models', {})[name] ?? null,
       label: name === 'chatgpt' ? 'Using ChatGPT plan' : PROVIDERS[name].label,
-      id: `${name}:${found.clientId ?? found.id}`,
+      id: `${name}:${found.id}`,
     }
   }
 
-  async function fresh(force = false) {
-    if (!force && session.expiresAt - Date.now() > REFRESH_EARLY) return
-    refreshing ??= (async () => {
-      const before = session
-      try {
-        const next = await siwc.refresh(before, send)
-        if (session === before) session = next
-      } catch (error) {
-        if (siwc.isDead(error) && session === before) { session = null; write('active', null); changed() }
-        throw error
-      } finally { refreshing = null }
-    })()
-    return refreshing
-  }
-
-  async function headers() {
+  function headers() {
     const name = provider()
-    if (name === 'chatgpt') {
-      await fresh()
-      return { authorization: `Bearer ${session.accessToken}` }
-    }
+    if (name === 'chatgpt') return LOCAL
     const { key } = credential()
     if (name === 'anthropic') return { 'x-api-key': key, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' }
     return key ? { authorization: `Bearer ${key}` } : {}
@@ -77,11 +65,13 @@ export async function createAccounts(onChange) {
   async function call(path, init = {}) {
     if (!status().signedIn) throw new Error('Not signed in')
     const base = credential().base ?? PROVIDERS[provider()].base
-    const attempt = async () => send(base + path, { ...init, headers: { ...init.headers, ...await headers() } })
-    const response = await attempt()
-    if (response.status !== 401 || provider() !== 'chatgpt') return response
-    await fresh(true)
-    return attempt()
+    const name = provider()
+    const response = await send(base + path, { ...init, headers: { ...init.headers, ...headers() } })
+    if (name === 'chatgpt' && !response.ok) {
+      await askLocal()
+      if (!local?.signedIn) { write('active', null); changed() }
+    }
+    return response
   }
 
   async function models() {
@@ -121,33 +111,19 @@ export async function createAccounts(onChange) {
       }
       changed()
     },
-    registrations: () => read('chatgpt', []),
-    hostId() {
-      if (!read('host')) write('host', `urn:uuid:${crypto.randomUUID()}`)
-      return read('host')
-    },
-    async finishChatGPT(pending, text) {
-      const result = await siwc.finish(pending, text, send)
-      const others = read('chatgpt', []).filter(old => old.clientId !== result.registration.clientId)
-      const isNew = others.length === read('chatgpt', []).length
-      write('chatgpt', [result.registration, ...others])
-      if (!result.planUse) throw new Error('You are signed in, but did not allow szcz to use your ChatGPT plan. Try again and allow plan usage, or use an API key.')
-      if (session) siwc.revoke(session, send)
-      session = result.session
-      write('active', 'chatgpt')
-      changed()
-      return { isNew }
-    },
+    /** The ChatGPT accounts used on this computer, or null where plans cannot be used. */
+    chatgpt: () => local?.accounts ?? null,
+    /** How the sign-in that led to this page load went, if one did. */
+    event,
     /** Whether the sign-out also reached the provider. */
     async signOut() {
       const name = provider()
       let confirmed = true
       if (name === 'chatgpt') {
-        const old = session
-        session = null
+        confirmed = (await (await send('./local/signout', { method: 'POST', headers: LOCAL })).json()).confirmed
+        await askLocal()
         write('active', null)
         changed()
-        confirmed = await siwc.revoke(old, send)
       } else {
         const { [name]: _, ...keys } = read('keys', {})
         write('keys', keys)
@@ -205,15 +181,4 @@ export function pickModel(provider, list) {
   const find = pattern => list.find(model => pattern.test(model.id))?.id
   const preferred = { gemini: () => find(/^gemini-flash-latest$/) ?? find(/flash/), anthropic: () => find(/sonnet/) }[provider]?.()
   return preferred ?? list[0]?.id ?? null
-}
-
-function takeStash() {
-  const worker = navigator.serviceWorker?.controller
-  if (!worker) return Promise.resolve(null)
-  return new Promise(resolve => {
-    const { port1, port2 } = new MessageChannel()
-    port1.onmessage = event => resolve(event.data)
-    worker.postMessage({ type: 'take' }, [port2])
-    setTimeout(() => resolve(null), 1500)
-  })
 }

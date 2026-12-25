@@ -1,0 +1,10 @@
+{
+  "name": "szcz",
+  "version": "0.1.0",
+  "description": "A coding agent that lives in a web page and rewrites itself",
+  "license": "MIT",
+  "type": "module",
+  "bin": { "szcz": "szcz.js" },
+  "files": ["szcz.js", "index.html", "sw.js", "kernel", "seed"],
+  "engines": { "node": ">=20" }
+}

@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict'
-import { mkdir } from 'node:fs/promises'
+import { mkdir, mkdtemp } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { after, afterEach, before, beforeEach, test } from 'node:test'
 import playwright from 'playwright'
+import { serve as serveLocal } from '../szcz.js'
+import { playOpenAI } from './openai.mjs'
 import { serve } from './server.mjs'
 
 const name = process.env.BROWSER ?? 'chromium'
@@ -65,6 +69,10 @@ test('the agent rewrites itself and carries on in the new version', async () => 
   await agent().getByText('I am dark now.').waitFor()
   assert.equal(await agent().locator('body').evaluate(body => getComputedStyle(body).backgroundColor), 'rgb(1, 2, 3)')
   assert.equal(server.mock.requests.length, 3, 'a reload must not resume a finished chat')
+  server.mock.script = [{ text: 'No click needed.' }]
+  await page.keyboard.type('hello')
+  await page.keyboard.press('Enter')
+  await agent().getByText('No click needed.').waitFor()
 
   await page.locator('#history').click()
   await page.locator('.versions li', { hasText: 'Original' }).getByRole('button').click()
@@ -138,82 +146,41 @@ test('safe mode runs the original', async () => {
   await agent().getByText('This page can rewrite itself.').waitFor()
 })
 
-// --- ChatGPT, with OpenAI played by the test
-
-async function playOpenAI() {
-  const seen = { tokens: [], responses: [], authorize: null }
-  const encode = value => Buffer.from(JSON.stringify(value)).toString('base64url')
-  // WebKit does not route requests of pages that have a service worker, so the
-  // page is pointed at the test server instead. OpenAI must never be contacted.
-  await context.addInitScript(() => {
-    const send = window.fetch
-    window.fetch = (url, init) => send.call(window, String(url).replace(/^https:\/\/(auth|api)\.openai\.com/, `${location.origin}/openai/$1`), init)
-  })
-  await context.route('https://auth.openai.com/api/accounts/authorize**', route => {
-    seen.authorize = new URL(route.request().url()).searchParams
-    return route.fulfill({ contentType: 'text/html', body: 'consent' })
-  })
-  server.mock.openai = (path, body, headers) => {
-    if (path === '/openai/auth/api/accounts/oauth/token') {
-      seen.tokens.push(new URLSearchParams(body))
-      const claims = { iss: 'https://auth.openai.com', aud: 'oaiapp_test', exp: Date.now() / 1000 + 3600, nonce: seen.authorize.get('nonce'), sub: 'u1', email: 'fox@example.com' }
-      return JSON.stringify({ access_token: 'SECRET-ACCESS', refresh_token: 'SECRET-REFRESH', id_token: `${encode({})}.${encode(claims)}.x`, expires_in: 3600, scope: seen.authorize.get('scope') })
-    }
-    if (path === '/openai/api/v1/models') return JSON.stringify({ models: [{ slug: 'gpt-test', display_name: 'GPT Test', visibility: 'list' }] })
-    assert.equal(path, '/openai/api/v1/responses')
-    seen.responses.push({ auth: headers.authorization, body: JSON.parse(body) })
-    const events = [{ type: 'response.output_text.delta', delta: 'Hello from your plan.' }, { type: 'response.output_item.done', item: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'Hello from your plan.' }] } }, { type: 'response.completed' }]
-    return events.map(event => `data: ${JSON.stringify(event)}\n\n`).join('')
-  }
-  return seen
-}
-
-async function startSignIn(seen) {
-  const [tab] = await Promise.all([context.waitForEvent('page'), page.getByRole('link', { name: 'Continue with ChatGPT' }).click()])
-  await tab.getByText('consent').waitFor()
-  assert.equal(seen.authorize.get('client_id'), 'dynamic_agent_client')
-  return { tab, address: `${seen.authorize.get('redirect_uri')}?code=c0de&state=${seen.authorize.get('state')}&client_id=oaiapp_test` }
-}
-
-async function chatOnPlan(seen) {
-  await page.getByRole('button', { name: 'Got it' }).click()
-  await page.getByRole('button', { name: 'Using ChatGPT plan' }).waitFor()
-  await say('hello')
-  await agent().getByText('Hello from your plan.').waitFor()
-  assert.equal(last(seen.responses).auth, 'Bearer SECRET-ACCESS')
-  assert.equal(last(seen.responses).body.model, 'gpt-test')
-}
-
-test('ChatGPT sign-in works on a hosted page by pasting the address', async () => {
-  const seen = await playOpenAI()
+test('a hosted page explains how to use a ChatGPT plan', async () => {
   await open()
-  await page.screenshot({ path: `shots/${name}-sign-in.png` })
-  const { address } = await startSignIn(seen)
-  await page.screenshot({ path: `shots/${name}-sign-in-paste.png` })
-  assert.equal(seen.authorize.get('redirect_uri'), 'http://127.0.0.1:1455/auth/callback')
-  await page.locator('#callback').fill(address)
-  await chatOnPlan(seen)
-
-  await page.reload()
-  await page.getByRole('button', { name: 'Using ChatGPT plan' }).waitFor()
-  await agent().getByText('Hello from your plan.').waitFor()
-  assert.equal(seen.tokens.length, 1, 'the reload must reuse the session')
-
-  const stored = await page.evaluate(async () => {
-    const db = await new Promise((resolve, reject) => { const open = indexedDB.open('szcz'); open.onsuccess = () => resolve(open.result); open.onerror = reject })
-    const dump = await Promise.all([...db.objectStoreNames].map(name => new Promise(resolve => { const all = db.transaction(name).objectStore(name).getAll(); all.onsuccess = () => resolve(all.result) })))
-    const plain = (_, value) => value instanceof Map ? [...value] : value
-    return JSON.stringify([dump, { ...localStorage }, { ...sessionStorage }], plain)
-  })
-  assert.match(stored, /oaiapp_test/)
-  assert.doesNotMatch(stored, /SECRET-/, 'tokens must not reach browser storage')
+  await page.getByText('npx github:gold-silver-copper/szcz').waitFor()
+  assert.equal(await page.getByRole('link', { name: 'Continue with ChatGPT' }).count(), 0)
 })
 
-test('ChatGPT sign-in finishes by itself on a local copy', async () => {
-  const seen = await playOpenAI()
-  await open('/')
-  const { tab, address } = await startSignIn(seen)
-  assert.ok(address.startsWith(`${server.origin}/auth/callback?`))
-  await tab.goto(address).catch(() => {}) // the tab closes itself
-  await chatOnPlan(seen)
+test('ChatGPT sign-in is one click on a local copy, and lasts', async () => {
+  const openai = playOpenAI()
+  server.mock.approve = openai.approve
+  const app = await serveLocal({ port: 0, directory: await mkdtemp(join(tmpdir(), 'szcz-')), request: openai.request, authorize: `${server.origin}/authorize` })
+  try {
+    await page.goto(app.origin)
+    await page.getByRole('link', { name: 'Continue with ChatGPT' }).click()
+    await page.getByRole('button', { name: 'Got it' }).click()
+    await page.getByRole('button', { name: 'Using ChatGPT plan' }).waitFor()
+    await say('hello')
+    await agent().getByText('Hello from your plan.').waitFor()
+    assert.equal(openai.seen.bodies[0].model, 'gpt-test')
+    assert.equal(openai.seen.bodies[0].tools[0].type, 'namespace')
+
+    await page.close()
+    page = await context.newPage()
+    await page.goto(app.origin)
+    await page.getByRole('button', { name: 'Using ChatGPT plan' }).waitFor()
+    await agent().getByText('Hello from your plan.').waitFor()
+    assert.equal(await page.locator('dialog').count(), 0)
+    assert.equal(openai.seen.tokens.length, 1)
+    assert.doesNotMatch(JSON.stringify(await context.storageState({ indexedDB: true })), /SECRET-/)
+
+    await page.getByRole('button', { name: 'Using ChatGPT plan' }).click()
+    await page.getByRole('button', { name: 'Sign out' }).click()
+    await page.getByRole('button', { name: 'Sign in', exact: true }).waitFor()
+    openai.seen.deny = true
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+    await page.getByRole('link', { name: 'Continue with ChatGPT as fox@example.com' }).click()
+    await page.getByText('You declined access').waitFor()
+  } finally { app.close() }
 })

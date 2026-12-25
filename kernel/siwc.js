@@ -39,34 +39,26 @@ export async function begin({ registration, hostId, redirectUri }) {
   return { ...pending, url: `${AUTHORIZE}?${query}` }
 }
 
-export function parseCallback(text) {
-  const query = text.trim().split('#')[0]
-  return new URLSearchParams(query.includes('?') ? query.slice(query.indexOf('?') + 1) : query)
-}
-
-export const matches = (pending, text) => parseCallback(text).get('state') === pending.state
-
-/** Turns the callback address into a session. */
-export async function finish(pending, text, request = fetch) {
-  const callback = parseCallback(text)
-  if (!callback.get('state')) throw new SignInError('That is not the whole address. Copy everything in the address bar, starting with http://127.0.0.1')
-  if (callback.get('state') !== pending.state) throw new SignInError('That address is from an older attempt. Press the button again and use the new one.')
+/** Turns the query of the callback into a session. */
+export async function finish(pending, query, request = fetch) {
+  const callback = new URLSearchParams(query)
+  if (callback.get('state') !== pending.state) throw new SignInError('That sign-in is too old. Try again.')
   if (callback.has('iss') && callback.get('iss') !== ISSUER) throw new SignInError('The answer did not come from OpenAI.')
   if (callback.has('error')) {
-    throw new SignInError(callback.get('error') === 'access_denied' ? 'You declined access. Press the button to try again.' : `OpenAI said: ${callback.get('error_description') ?? callback.get('error')}`, callback.get('error'))
+    throw new SignInError(callback.get('error') === 'access_denied' ? 'You declined access. Sign in again to change that.' : `OpenAI said: ${callback.get('error_description') ?? callback.get('error')}`, callback.get('error'))
   }
   const issued = callback.get('client_id')
   const saved = pending.registration?.clientId
   if (saved && issued && issued !== saved) throw new SignInError('OpenAI answered for a different account registration.')
   const clientId = saved ?? issued
-  if (!clientId || clientId === NEW_CLIENT || !callback.get('code')) throw new SignInError('The address has no sign-in code in it. Copy all of it and try again.')
+  if (!clientId || clientId === NEW_CLIENT || !callback.get('code')) throw new SignInError('OpenAI sent no sign-in code. Try again.')
 
   const tokens = await post(request, TOKEN, {
     grant_type: 'authorization_code', client_id: clientId, code: callback.get('code'),
     code_verifier: pending.verifier, redirect_uri: pending.redirectUri, resource: RESOURCE,
   })
-  const claims = checkIdToken(tokens.id_token, { clientId, nonce: pending.nonce })
-  if (pending.registration?.sub && pending.registration.sub !== claims.sub) throw new SignInError('That is a different ChatGPT account. Use "Another ChatGPT account" instead.')
+  const claims = await checkIdToken(tokens.id_token, { clientId, nonce: pending.nonce }, request)
+  if (pending.registration?.sub && pending.registration.sub !== claims.sub) throw new SignInError('That is a different ChatGPT account. Use “Another ChatGPT account” instead.')
   const planUse = (tokens.scope ?? '').split(' ').includes(PLAN_SCOPE)
   return {
     registration: { clientId, sub: claims.sub, email: claims.email ?? '', consent: !planUse },
@@ -75,18 +67,25 @@ export async function finish(pending, text, request = fetch) {
   }
 }
 
-// OpenAI's JWKS has no CORS header, so a page cannot fetch the signing key. The
-// token came straight from OpenAI's token endpoint over TLS, which OpenID Connect
-// Core 3.1.3.7 accepts in place of the signature. Every claim is still checked.
-export function checkIdToken(token, { clientId, nonce, now = Date.now() / 1000 }) {
-  let claims
+const decode = text => Uint8Array.from(atob(text.replaceAll('-', '+').replaceAll('_', '/')), c => c.charCodeAt(0))
+const parse = text => JSON.parse(new TextDecoder().decode(decode(text)))
+
+export async function checkIdToken(token, { clientId, nonce }, request = fetch) {
+  let claims, signed
   try {
-    const payload = token.split('.')[1].replaceAll('-', '+').replaceAll('_', '/')
-    claims = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(payload), c => c.charCodeAt(0))))
-  } catch {
-    throw new SignInError('OpenAI sent an identity token that cannot be read.')
+    const [head, payload, signature] = token.split('.')
+    const { kid, alg } = parse(head)
+    claims = parse(payload)
+    const { keys } = await (await request(`${ISSUER}/.well-known/jwks.json`)).json()
+    const jwk = keys.find(key => key.kid === kid)
+    if (alg !== 'RS256' || !jwk) throw new Error('unknown key')
+    const rsa = { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }
+    const key = await crypto.subtle.importKey('jwk', { kty: jwk.kty, n: jwk.n, e: jwk.e }, rsa, false, ['verify'])
+    signed = await crypto.subtle.verify(rsa, key, decode(signature), new TextEncoder().encode(`${head}.${payload}`))
+  } catch (error) {
+    throw new SignInError(`OpenAI's identity token could not be checked (${error.message}). Try again.`)
   }
-  const ok = claims.iss === ISSUER && [claims.aud].flat().includes(clientId) && claims.exp > now - 5 && claims.nonce === nonce && typeof claims.sub === 'string' && claims.sub.trim()
+  const ok = signed && claims.iss === ISSUER && [claims.aud].flat().includes(clientId) && claims.exp > Date.now() / 1000 - 5 && claims.nonce === nonce && typeof claims.sub === 'string' && claims.sub.trim()
   if (!ok) throw new SignInError('The identity token did not match this sign-in.')
   return claims
 }

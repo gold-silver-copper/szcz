@@ -2,25 +2,30 @@
 
 A coding agent that lives in a web page and rewrites itself.
 
-**[Open szcz](https://grift.rs/szcz/)**, sign in, and tell it what to become. It edits its own JavaScript, tests the result out of sight, and swaps itself for the new version while the chat goes on. No install, no server, no build step, no dependencies.
+Sign in and tell it what to become. It edits its own JavaScript, tests the result out of sight, and swaps itself for the new version while the chat goes on. No build step, no dependencies.
+
+## Start
+
+With a ChatGPT plan, and [Node.js](https://nodejs.org) 20 or later:
+
+```sh
+npx github:gold-silver-copper/szcz
+```
+
+It opens in your browser. Press **Continue with ChatGPT** once and you stay signed in.
+
+With an API key or OpenRouter, there is nothing to install: **[open szcz](https://grift.rs/szcz/)**.
 
 ## What powers it
 
 | | How |
 | --- | --- |
-| ChatGPT Plus or Pro | [Sign in with ChatGPT](https://developers.openai.com/siwc/token-sharing-open-source), on the plan you already pay for |
+| ChatGPT Plus or Pro | On your computer only. [Sign in with ChatGPT](https://developers.openai.com/siwc/token-sharing-open-source), on the plan you already pay for |
 | Gemini, Claude, OpenAI | Paste an API key |
 | OpenRouter | Sign in with one click |
 | Ollama, llama.cpp, others | Any OpenAI-compatible endpoint that allows this origin |
 
-OpenAI sends open-source apps back to `http://127.0.0.1`, never to a website. On the hosted page the sign-in tab therefore ends on a "can't connect" page, and you paste its address into szcz. A local copy skips that step:
-
-```sh
-git clone https://github.com/gold-silver-copper/szcz && cd szcz
-python3 -m http.server --bind 127.0.0.1 1455
-```
-
-Then open <http://127.0.0.1:1455/>.
+OpenAI lets open-source apps use a plan only from the user's own computer: it sends the sign-in back to `127.0.0.1`, and browsers may not read its plan replies on a website. `szcz.js` is the small local server that does both parts.
 
 ## How it works
 
@@ -34,12 +39,13 @@ Edits go to a work tree. To go live, a version has to start in a hidden frame wi
 
 The agent runs code in the page, on the same origin as the kernel. That is what lets it use every web API, and it also means the kernel is a guard against accidents, not against hostile code. Code that sets out to steal your credentials could do so. Use keys with a spending limit, and import only versions you trust.
 
-- ChatGPT tokens are kept in memory only, as OpenAI asks. They survive a reload, and are gone when you close the tab.
+- ChatGPT tokens are kept in `~/.config/szcz/chatgpt.json`, readable only by you. The page and the agent never see them, but the agent can spend your plan. Set a limit in [ChatGPT settings](https://chatgpt.com/settings/usage).
+- The local server listens on `127.0.0.1` only and refuses requests from other websites. Other programs on your computer can reach it.
 - API keys are kept in `localStorage`, which every other page on the same origin (here, all of grift.rs) can read.
-- Your files and chats stay in your browser. Messages go straight to the provider you chose.
+- Your files and chats stay in your browser. Messages go to the provider you chose and nowhere else.
 
 ## Tests
 
-CI runs unit tests, then the whole loop in Chromium, Firefox and WebKit against a scripted model. To run them yourself: `node --test test/unit.test.mjs`, and `npm install --no-save playwright && node --test test/browser.test.mjs`.
+CI runs unit tests, then the whole loop in Chromium, Firefox and WebKit against a scripted model. To run them yourself: `node --test test/unit.test.mjs test/local.test.mjs`, and `npm install --no-save playwright && node --test test/browser.test.mjs`.
 
 MIT licensed.

@@ -38,7 +38,8 @@ section { padding: 14px 0; border-top: 1px solid var(--line); }
 form.row { flex-wrap: nowrap; }
 .row button { flex-shrink: 0; }
 .stack { display: grid; gap: 8px; }
-.step { margin-top: 12px; padding: 12px; background: var(--bar); border-radius: 8px; }
+.step { padding: 12px; background: var(--bar); border-radius: 8px; }
+code { display: block; padding: 8px 10px; border-radius: 6px; background: var(--paper); border: 1px solid var(--line); font: 13px ui-monospace, monospace; user-select: all; overflow-wrap: anywhere; }
 details { margin-top: 10px; }
 summary { cursor: pointer; margin-bottom: 8px; }
 .error { color: light-dark(#a3180d, #ff9b8e); white-space: pre-wrap; overflow-wrap: anywhere; }
