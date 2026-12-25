@@ -1,4 +1,4 @@
-/* One colour, whose hue is computed from the source code. See self.js. */
+/* self.js computes the hue from the source code. */
 :root {
   color-scheme: light dark;
   --hue: 40;
@@ -13,7 +13,7 @@ a:any-link, summary::marker, strong { color: var(--color); }
 
 /* The picture stays in view. Light crosses it while the model writes. */
 #self {
-  --light: 0;
+  --light: 40;
   --tall: 32vh;
   position: sticky; top: 0; z-index: 1;
   display: flex; align-items: end; gap: 3px;
@@ -41,7 +41,7 @@ h2 { font-size: 1rem; margin: 3rem 0 0; color: var(--color); }
 summary, small, label { font-size: .85rem; }
 pre { white-space: pre-wrap; font-size: .8rem; line-height: 1.5; }
 ul { padding: 0; list-style: none; }
-main ul { padding-left: 1.2em; list-style: disc; }
+main ul { padding: 0 1.2em; list-style: disc; }
 
 button, select { font: inherit; font-size: .9rem; color: inherit; background: none; border: 1px solid; border-radius: 9em; padding: .25em 1em; }
 button:hover { color: var(--color); }
