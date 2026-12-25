@@ -40,7 +40,7 @@ async function save(saved) {
   saved.title ||= saved.transcript.find(entry => entry.role === 'user')?.text.slice(0, 60)
   await kernel.kv.set('chat:' + saved.id, saved)
   const index = await kernel.kv.get('chats') ?? []
-  if (index[0]?.id !== saved.id) await kernel.kv.set('chats', [{ id: saved.id, title: saved.title }, ...index.filter(({ id }) => id !== saved.id)])
+  if (index[0]?.id !== saved.id) await kernel.kv.set('chats', [{ id: saved.id, title: saved.title, time: Date.now() }, ...index.filter(({ id }) => id !== saved.id)])
   if (saved === chat && kernel.route.get() !== saved.id) kernel.route.push(saved.id)
   if (saved === chat) showPlace()
 }
@@ -54,7 +54,8 @@ function showPlace() {
 // --- drawing
 
 const results = new Map() // tool call id -> where its result goes
-let steps = null // the tool calls in a row, folded into one line
+let turn = null // the section of one request and everything that came of it
+let steps = null // the tool calls in a row, folded into one line in the margin
 let live = null
 
 function follow(change) {
@@ -64,11 +65,17 @@ function follow(change) {
   if (atEnd) page.scrollTop = page.scrollHeight
 }
 
+function add(node) {
+  if (!turn) log.append(turn = element('section'))
+  turn.append(node)
+}
+
 /** Replaces the name of the current step by how many there were. */
 function endSteps() {
   if (!steps) return
   const calls = [...steps.children].slice(1)
   const failed = calls.filter(call => call.dataset.failed).length
+  if (failed) steps.classList.add('failed')
   steps.firstChild.textContent = `${calls.length} step${calls.length === 1 ? '' : 's'}${failed ? `, ${failed} failed` : ''}`
   steps = null
 }
@@ -82,7 +89,7 @@ function drawCall({ id, name, args }) {
   if (name === 'edit') call.append(element('pre', {}, element('del', { textContent: input.old_text }), '\n', element('ins', { textContent: input.new_text })))
   else if (input.code ?? input.content) call.append(element('pre', { textContent: input.code ?? input.content }))
   results.set(id, call)
-  if (!steps) log.append(steps = element('details', {}, element('summary')))
+  if (!steps) add(steps = element('details', { className: 'steps' }, element('summary')))
   steps.firstChild.textContent = title
   steps.append(call)
 }
@@ -90,20 +97,23 @@ function drawCall({ id, name, args }) {
 function drawEntry(entry) {
   if (entry.role === 'tool') {
     const call = results.get(entry.id)
-    if (entry.error && call) { call.dataset.failed = true; call.firstChild.append(' (failed)') }
+    if (entry.error && call) { call.dataset.failed = true; call.className = 'failed'; call.firstChild.append(' (failed)') }
     return call?.append(element('pre', { textContent: entry.text }))
   }
   if (entry.role === 'user' || entry.text) endSteps()
-  if (entry.role === 'user') return log.append(element('h2', { textContent: entry.text, style: 'white-space: pre-wrap' }))
-  if (entry.text) log.append(html(entry.text))
+  if (entry.role === 'user') {
+    turn = null
+    return add(element('h2', { className: entry.text.length > 160 ? 'long' : '', textContent: entry.text, style: 'white-space: pre-wrap' }))
+  }
+  if (entry.text) add(element('div', { className: 'answer' }, html(entry.text)))
   entry.calls.forEach(drawCall)
 }
 
 function drawDelta(delta) {
   if (!live) {
     endSteps()
-    live = { text: '', node: element('div'), drawn: true }
-    log.append(live.node)
+    live = { text: '', node: element('div', { className: 'answer' }), drawn: true }
+    add(live.node)
   }
   live.text += delta
   if (!live.drawn) return
@@ -115,25 +125,28 @@ function drawDelta(delta) {
 async function draw() {
   log.replaceChildren()
   results.clear()
-  steps = live = null
+  turn = steps = live = null
   chat.transcript.forEach(drawEntry)
   endSteps()
   const index = await kernel.kv.get('chats') ?? []
-  $('chats').replaceChildren(...index.map(({ id, title }) => element('li', {}, element('a', { href: kernel.route.href(id), target: '_top', textContent: title }))))
+  $('chats').replaceChildren(...index.map(({ id, title, time }) => element('li', {},
+    element('a', { href: kernel.route.href(id), target: '_top', textContent: title }),
+    ...time ? [element('time', { textContent: new Date(time).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) })] : [])))
+  $('earlier').hidden = !index.length
   showPlace()
   document.scrollingElement.scrollTop = chat.transcript.length ? document.scrollingElement.scrollHeight : 0
 }
 
 function showError(error) {
-  const box = element('p', { role: 'alert' }, error.message)
+  const box = element('p', { role: 'alert', className: 'error' }, error.message)
   if (/usage_limit/.test(error.code)) box.append(' ', element('a', { href: 'https://chatgpt.com/settings/usage', target: '_blank', rel: 'noopener', textContent: 'Manage usage' }))
-  follow(() => log.append(box))
+  follow(() => add(box))
 }
 
 /** For the js tool: puts live content, unlike an answer, in the chat. */
 function show(content) {
   const node = typeof content === 'string' ? document.createRange().createContextualFragment(content) : content
-  follow(() => log.append(element('figure', {}, node)))
+  follow(() => add(element('figure', { style: 'margin: 0 0 1rem' }, node)))
 }
 
 // --- running

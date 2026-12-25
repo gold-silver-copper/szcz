@@ -2,8 +2,9 @@
 :root { color-scheme: light dark; --grey: color-mix(in srgb, CanvasText 60%, Canvas); font: 17px/1.6 system-ui, sans-serif; }
 [hidden] { display: none !important; }
 body { margin: 0; height: 100dvh; display: flex; flex-direction: column; }
-nav { display: flex; flex-wrap: wrap; gap: 0 1.5rem; padding: .8rem 1.5rem; }
-nav b { font-weight: inherit; }
+nav { display: flex; flex-wrap: wrap; gap: 0 1.5rem; box-sizing: border-box; width: 100%; max-width: 54rem; margin: auto; padding: .8rem 1.5rem; font-size: .8rem; }
+nav a:first-child { margin-right: auto; }
+nav b { font-weight: 650; color: CanvasText; }
 nav a, nav button { color: var(--grey); text-decoration: none; }
 button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; text-underline-offset: .2em; }
 nav a:hover, nav button:hover { color: CanvasText; }

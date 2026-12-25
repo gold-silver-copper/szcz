@@ -9,24 +9,32 @@
 </head>
 <body>
   <header id="intro">
-    <h1>This page can rewrite itself.</h1>
-    <p>Ask for a change and it edits its own code.</p>
+    <h1>This page can rewrite itself</h1>
+    <p>Ask for a change and it edits its own code. Every version is kept, so you can always go back.</p>
   </header>
 
   <main id="log"></main>
 
   <form id="composer">
-    <p><textarea id="input" rows="1" aria-label="Message" placeholder="What should it become?" required></textarea></p>
-    <p>
+    <div>
       <select id="models" aria-label="Model" hidden></select>
-      <button id="stop" type="button" hidden>Stop</button>
+      <button id="stop" type="button" hidden>Working… stop</button>
+    </div>
+    <p>
+      <textarea id="input" rows="1" aria-label="Message" placeholder="What should it become?" required></textarea>
       <button id="send">Send</button>
     </p>
   </form>
 
   <nav id="home">
-    <ul id="ideas"></ul>
-    <ul id="chats"></ul>
+    <section>
+      <h2>Try</h2>
+      <ul id="ideas"></ul>
+    </section>
+    <section id="earlier">
+      <h2>Earlier</h2>
+      <ul id="chats"></ul>
+    </section>
   </nav>
 </body>
 </html>

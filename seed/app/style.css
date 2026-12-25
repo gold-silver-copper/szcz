@@ -1,23 +1,70 @@
-/* One font, one size, one grey. */
-:root { color-scheme: light dark; --grey: color-mix(in srgb, CanvasText 60%, Canvas); font: 17px/1.6 system-ui, sans-serif; }
-body { max-width: 36rem; margin: 12vh auto; padding: 0 1.5rem; overflow-wrap: anywhere; }
+/* Words go in the column, machinery goes in the margin. Colour always means something. */
+:root {
+  color-scheme: light dark;
+  --grey: color-mix(in srgb, CanvasText 60%, Canvas);
+  --line: color-mix(in srgb, CanvasText 15%, Canvas);
+  --red: light-dark(#b3261e, #ff8a80);
+  --green: light-dark(#1b6e3c, #7fd39b);
+  font: 17px/1.6 system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
 [hidden] { display: none !important; }
-h1, h2, h3, h4, button, select, textarea, code, pre, small { font: inherit; }
-h1, h2, h3, h4 { font-weight: 600; margin: 0; }
-h2 { margin-top: 3rem; }
-p, ul, ol, pre, table, figure { margin: 0 0 1rem; }
-a { color: inherit; text-underline-offset: .2em; text-decoration-color: var(--grey); }
-code, pre { font-family: ui-monospace, monospace; font-size: .88em; }
-pre { white-space: pre-wrap; }
-details, button, select, header p { color: var(--grey); }
-summary { list-style: none; cursor: pointer; }
-summary::-webkit-details-marker { display: none; }
-details details, details pre { margin-left: 1rem; }
-button, select { border: 0; padding: 0; background: none; appearance: none; cursor: pointer; }
-button:hover, select:hover, summary:hover { color: CanvasText; }
+body { display: flex; flex-direction: column; min-height: 100dvh; max-width: 54rem; margin: auto; padding: 0 1.5rem; overflow-wrap: anywhere; }
+
+/* The grid: a margin and a column. */
+#intro, #log section, #composer, #home section { display: grid; grid-template-columns: 9rem minmax(0, 1fr); column-gap: 2rem; }
+#intro > *, #log section > *, #home ul { grid-column: 2; }
+#intro > h1, #log h2 { grid-column: 1 / -1; }
+
+/* Three voices: what you say, what it answers, what the machine does. */
+h1, #log h2 { font-size: 1.6rem; line-height: 1.25; letter-spacing: -.015em; font-weight: 650; margin: 0 0 1rem; }
+#log h2.long { font-size: 1rem; line-height: inherit; letter-spacing: 0; }
+.steps, #home h2, #composer > div, time { grid-column: 1; font-size: .8rem; line-height: 1.7; color: var(--grey); }
+
+#intro { margin: 14vh 0 2rem; }
+#intro p { margin: 0; color: var(--grey); }
+#log section { padding: 2.5rem 0 1.5rem; }
+#log section + section { border-top: 1px solid var(--line); }
+
+.answer > :first-child { margin-top: 0; }
+.answer h3, .answer h4 { font-size: 1rem; margin: 1.5rem 0 .25rem; }
+.answer table { border-collapse: collapse; }
+.answer :is(th, td) { text-align: left; vertical-align: top; padding: .35rem 1.5rem .35rem 0; border: 0; border-bottom: 1px solid var(--line); }
+code, pre { font: .85em/1.6 ui-monospace, monospace; }
+pre { white-space: pre-wrap; margin: .5rem 0 1rem; }
+.answer pre { padding-left: 1rem; border-left: 2px solid var(--line); }
+
+/* Steps sit beside the answer they led to, and take the full width when opened. */
+.steps { margin-bottom: 1rem; }
+.steps[open] { grid-column: 1 / -1; }
+.steps details { margin-left: 1rem; }
+summary { cursor: pointer; }
+summary:hover, button:hover, select:hover { color: CanvasText; }
+.failed > summary, .error, del { color: var(--red); }
+ins { color: var(--green); }
+
+button, select, textarea { font: inherit; color: inherit; background: none; border: 0; padding: 0; appearance: none; }
+button, select { cursor: pointer; text-align: left; max-width: 100%; text-overflow: ellipsis; }
 option { background: Canvas; color: CanvasText; }
-textarea { width: 100%; padding: 0; border: 0; outline: 0; resize: none; background: none; field-sizing: content; }
-form { margin: 3rem 0; }
-form p { display: flex; gap: 1.5rem; }
-form:invalid #send { visibility: hidden; }
-#home ul { padding: 0; list-style: none; }
+#composer { padding: 1rem 0; border-top: 1px solid var(--line); background: Canvas; align-items: baseline; }
+#composer:focus-within { border-color: CanvasText; }
+#composer p { display: flex; align-items: end; gap: 1rem; margin: 0; }
+#input { flex: 1; min-width: 0; max-height: 40dvh; resize: none; outline: 0; field-sizing: content; }
+#composer:invalid #send { visibility: hidden; }
+#composer:has(#stop:not([hidden])) #models { display: none; }
+#send { font-weight: 600; }
+body:has(#home[hidden]) #composer { position: sticky; bottom: 0; margin-top: auto; }
+
+#home { margin: 2rem 0 4rem; }
+#home h2 { margin: 0; font-weight: inherit; }
+#home ul { list-style: none; margin: 0 0 2rem; padding: 0; }
+#home li { display: flex; justify-content: space-between; gap: 1rem; padding: .15rem 0; }
+#home a { color: inherit; text-decoration: none; }
+#home :is(a, button):hover { text-decoration: underline; text-underline-offset: .2em; }
+time { white-space: nowrap; }
+
+@media (max-width: 45rem) {
+  #intro, #log section, #composer, #home section { grid-template-columns: minmax(0, 1fr); }
+  #intro > *, #log section > *, #home section > *, #composer > * { grid-column: 1 !important; }
+  #intro { margin-top: 3rem; }
+}
