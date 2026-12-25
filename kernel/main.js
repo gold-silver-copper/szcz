@@ -173,7 +173,7 @@ function leaveSafeMode() {
 
 async function latestSeed() {
   const load = async path => {
-    const response = await fetch('./seed/' + path, { cache: 'no-cache' })
+    const response = await fetch(`./seed/${path}?${Date.now()}`, { cache: 'no-cache' }) // the CDN may hold an old copy
     if (!response.ok) throw new Error(`Could not download ${path} (${response.status})`)
     return response
   }

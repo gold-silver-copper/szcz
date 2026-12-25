@@ -28,6 +28,7 @@ jobs:
         with: { node-version: 24 }
       - run: npm install --no-save --no-package-lock playwright@1.66.1
       - run: npx playwright install --with-deps ${{ matrix.browser }}
+      - run: sh .github/stamp.sh ${GITHUB_SHA}
       - run: node --test test/browser.test.mjs
         env: { BROWSER: '${{ matrix.browser }}' }
       - uses: actions/upload-artifact@v4
@@ -41,6 +42,7 @@ jobs:
     environment: { name: github-pages, url: '${{ steps.pages.outputs.page_url }}' }
     steps:
       - uses: actions/checkout@v7
+      - run: sh .github/stamp.sh ${GITHUB_SHA}
       - run: mkdir _site && cp -r index.html sw.js kernel seed _site/
       - uses: actions/upload-pages-artifact@v5
       - id: pages

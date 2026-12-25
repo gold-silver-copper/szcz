@@ -19,8 +19,12 @@ self.addEventListener('install', event => {
   self.skipWaiting()
   event.waitUntil((async () => {
     const cache = await caches.open(CACHE)
-    const seed = await (await fetch('seed/manifest.json', { cache: 'no-cache' })).json()
-    await cache.addAll([...SHELL, ...seed.map(path => 'seed/' + path)].map(path => new Request(path, { cache: 'no-cache' })))
+    const seed = await (await fetch(`seed/manifest.json?${Date.now()}`)).json()
+    await Promise.all([...SHELL, ...seed.map(path => 'seed/' + path)].map(async path => {
+      const response = await fetch(`${path}?${Date.now()}`)
+      if (!response.ok) throw new Error(`${path}: ${response.status}`)
+      await cache.put(new URL(path, location).href, response)
+    }))
   })())
 })
 
@@ -41,7 +45,8 @@ async function networkFirst(request, url) {
   const cache = await caches.open(CACHE)
   const key = url.origin + url.pathname // never store a query string: it can hold a sign-in code
   try {
-    const response = await fetch(request.mode === 'navigate' ? request : new Request(request, { cache: 'no-cache' }))
+    // A new address each time, because the CDN in front may hold an old copy.
+    const response = await fetch(request.mode === 'navigate' ? request : `${key}?${Date.now()}`, { cache: 'no-cache' })
     if (response.ok) await cache.put(key, response.clone())
     return response
   } catch (error) {
