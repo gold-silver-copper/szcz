@@ -200,6 +200,7 @@ test('the picture is the source code, and follows it', async () => {
   await open()
   const bars = () => agent().locator('#self i').count()
   const hue = () => agent().locator('html').evaluate(root => root.style.getPropertyValue('--hue'))
+  assert.ok(await agent().locator('#self').evaluate(picture => picture.getBoundingClientRect().top >= 0 && document.scrollingElement.scrollTop === 0), 'the start page opens at the top')
   const [lines, colour] = [await bars(), await hue()]
   const files = JSON.parse(await readFile('seed/manifest.json', 'utf8'))
   const texts = await Promise.all(files.map(path => readFile(`seed/${path}`, 'utf8')))
@@ -211,8 +212,12 @@ test('the picture is the source code, and follows it', async () => {
   await page.screenshot({ path: `shots/${name}-start.png` })
   await connect()
   server.mock.script = [{ calls: [['write', { path: 'app/new.js', content: 'one\ntwo\nthree' }]] }, { text: '<p>Grown.</p>' }]
+  await agent().locator('#self').evaluate(picture => picture.classList.add('busy'))
+  await page.waitForTimeout(1000)
+  await page.screenshot({ path: `shots/${name}-light.png` })
   await say('grow')
   await agent().getByText('Grown.').waitFor()
+  await agent().locator('#self span[title="app/new.js"] i').nth(2).waitFor({ state: 'attached' })
   assert.equal(await bars(), lines + 3)
   assert.notEqual(await hue(), colour)
 })

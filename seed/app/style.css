@@ -8,27 +8,34 @@
 }
 body { max-width: 42rem; margin: auto; padding: 0 1rem 4rem; overflow-wrap: anywhere; }
 [hidden] { display: none !important; }
-a, summary::marker, strong { color: var(--color); }
+a:any-link, summary::marker, strong { color: var(--color); }
 :focus-visible { outline: 2px solid var(--color); outline-offset: 4px; }
 
-/* The picture spans the window and dips under the light while the model writes. */
+/* The picture stays in view. Light crosses it while the model writes. */
 #self {
   --light: 0;
-  display: flex; align-items: end; gap: .4vw;
-  height: 34vh; width: 100vw; margin-left: calc(50% - 50vw);
-  overflow: hidden;
+  --tall: 32vh;
+  position: sticky; top: 0; z-index: 1;
+  display: flex; align-items: end; gap: 3px;
+  height: var(--tall); width: 100vw; margin-left: calc(50% - 50vw);
+  overflow: hidden; background: Canvas;
   transition: height .8s;
 }
-#self.small { height: 14vh; }
-#self span { flex: 1 1 0; min-width: 0; height: 100%; display: flex; align-items: end; color: oklch(from var(--color) l c calc(h + 25 * sibling-index())); }
+#self.small { --tall: 11vh; }
+#self span { flex: 1 1 0; min-width: 0; display: flex; align-items: end; color: oklch(from var(--color) l c calc(h + 24 * var(--file))); }
 #self i {
   flex: 1; min-width: 0; background: currentcolor;
-  height: calc(var(--size) * 100%); margin-bottom: calc(var(--from) * 34vh);
+  height: calc(var(--size) * var(--tall)); margin-bottom: calc(var(--from) * var(--tall));
   transition: height .8s, margin .8s;
 }
-#self.busy { mask: linear-gradient(90deg, #0003 35%, #000, #0003 65%) calc(var(--light) * 1%) 0 / 300% 100%; transition: height .8s, mask-position .5s linear; }
+#self::after {
+  content: ""; position: absolute; inset: 0; opacity: 0;
+  background: linear-gradient(90deg, Canvas 35%, #0000, Canvas 65%) calc(var(--light) * 1%) 0 / 300% 100%;
+  transition: opacity .8s, background-position .5s linear;
+}
+#self.busy::after { opacity: .8; }
 
-h1 { font-size: clamp(3rem, 13vw, 6.5rem); line-height: .92; letter-spacing: -.05em; margin: 3rem 0 2rem; text-wrap: balance; }
+h1 { font-size: clamp(2.8rem, 10vw, 5rem); line-height: .95; letter-spacing: -.05em; margin: 2.5rem 0 1.5rem; text-wrap: balance; }
 h2 { font-size: 1rem; margin: 3rem 0 0; color: var(--color); }
 .said { font-size: 2rem; line-height: 1.2; letter-spacing: -.02em; font-weight: 600; margin: 0 0 1.5rem; }
 summary, small, label { font-size: .85rem; }

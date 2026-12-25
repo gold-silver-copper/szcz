@@ -127,7 +127,7 @@ async function show(frame) {
     await melt.updateCallbackDone
   } else swap()
   // A frame cannot take the focus while it is hidden, so what the agent asked for at start was lost.
-  if (!document.querySelector('dialog')) frame.el.contentDocument.querySelector('textarea, input:not([type=hidden]), [contenteditable]')?.focus()
+  if (!document.querySelector('dialog')) frame.el.contentDocument.querySelector('textarea, input:not([type=hidden]), [contenteditable]')?.focus({ preventScroll: true })
 }
 
 const seconds = ms => `${ms / 1000} seconds`
