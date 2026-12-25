@@ -229,6 +229,7 @@ async function start() {
   accounts = await createAccounts(showAccount)
   document.getElementById('account').onclick = () => signInPanel(accounts)
   document.getElementById('history').onclick = () => versionsPanel(panelActions)
+  for (const id of ['account', 'history']) document.getElementById(id).disabled = false // a click before this would be lost
   await accounts.finishOpenRouter().catch(error => toast(error.message))
   showAccount()
   if (!await store.tree('live')) await store.plant('Original', await latestSeed())
