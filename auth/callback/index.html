@@ -1,0 +1,12 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="referrer" content="no-referrer">
+<title>szcz sign-in</title>
+<p id="message">Finishing sign-in…</p>
+<script>
+  // Only reached when szcz itself is served from http://127.0.0.1:<port>/.
+  new BroadcastChannel('szcz-auth').postMessage(location.href)
+  history.replaceState(null, '', location.pathname)
+  document.getElementById('message').textContent = 'Done. You can close this tab and go back to szcz.'
+  setTimeout(() => window.close(), 300)
+</script>

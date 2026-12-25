@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="A coding agent that lives in your browser and rewrites itself.">
+  <meta name="referrer" content="no-referrer">
+  <title>szcz</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path d='M2 2l4 3h4l4-3v7l-6 5-6-5z' fill='%23c4501b'/></svg>">
+  <link rel="stylesheet" href="./kernel/style.css">
+  <script type="module" src="./kernel/main.js"></script>
+</head>
+<body>
+  <header id="bar">
+    <strong>szcz</strong>
+    <span id="mode"></span>
+    <span class="gap"></span>
+    <a id="usage" href="https://chatgpt.com/settings/usage" target="_blank" rel="noopener" hidden>Manage usage</a>
+    <button id="account" type="button">Sign in</button>
+    <button id="history" type="button">Versions</button>
+  </header>
+  <main id="stage"><p id="status">Waking up…</p></main>
+  <div id="toast" role="status" hidden></div>
+</body>
+</html>
