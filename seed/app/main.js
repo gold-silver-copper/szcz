@@ -75,7 +75,6 @@ function endSteps() {
   if (!steps) return
   const calls = [...steps.children].slice(1)
   const failed = calls.filter(call => call.dataset.failed).length
-  if (failed) steps.classList.add('failed')
   steps.firstChild.textContent = `${calls.length} step${calls.length === 1 ? '' : 's'}${failed ? `, ${failed} failed` : ''}`
   steps = null
 }
