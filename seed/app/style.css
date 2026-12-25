@@ -76,8 +76,7 @@ option { background: var(--page); color: var(--text); }
 #send { display: none; }
 footer { padding: 0 1ch 4px; color: var(--dim); }
 footer > div { display: flex; gap: 1ch; white-space: nowrap; overflow: hidden; }
-footer select { min-width: 0; max-width: 60vw; appearance: none; text-overflow: ellipsis; }
-#new { margin-left: 1ch; }
+footer select { min-width: 0; max-width: 60vw; appearance: none; field-sizing: content; text-overflow: ellipsis; }
 #new::before { content: "• "; }
 @media (pointer: coarse) {
   :root { font-size: 16px; }

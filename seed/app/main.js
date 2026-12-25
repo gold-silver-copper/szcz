@@ -44,7 +44,7 @@ async function save() {
 
 function listChats() {
   const known = index.some(({ id }) => id === chat.id)
-  chats.replaceChildren(...[...known ? [] : [{ id: chat.id, title: 'New chat' }], ...index].map(({ id, title }) => new Option(title, id, false, id === chat.id)))
+  chats.replaceChildren(...[...known ? [] : [{ id: chat.id, title: 'untitled' }], ...index].map(({ id, title }) => new Option(title, id, false, id === chat.id)))
 }
 
 chats.onchange = async () => {
@@ -80,15 +80,16 @@ function follow(change) {
 
 const readArgs = args => { try { return JSON.parse(args || '{}') } catch { return {} } }
 const HINT = 'ctrl+o to expand'
+const lines = (count, which) => `${count} ${which} line${count === 1 ? '' : 's'}`
 
 /** Some of the lines, and a note of how many are missing. */
 function preview(text, count, open, fromEnd = false) {
-  const lines = text.replace(/\n+$/, '').split('\n')
-  const hidden = lines.length - count
-  if (open || hidden <= 0) return [lines.join('\n')]
+  const all = text.replace(/\n+$/, '').split('\n')
+  const hidden = all.length - count
+  if (open || hidden <= 0) return [all.join('\n')]
   return fromEnd
-    ? [`... (${hidden} earlier lines, ${HINT})\n`, lines.slice(-count).join('\n')]
-    : [lines.slice(0, count).join('\n'), `\n... (${hidden} more lines, ${HINT})`]
+    ? [`... (${lines(hidden, 'earlier')}, ${HINT})\n`, all.slice(-count).join('\n')]
+    : [all.slice(0, count).join('\n'), `\n... (${lines(hidden, 'more')}, ${HINT})`]
 }
 
 function drawTool(view) {
@@ -99,15 +100,15 @@ function drawTool(view) {
   const parts = []
   if (name === 'js') {
     const [first, ...rest] = (args.code ?? '').trim().split('\n')
-    parts.push(bold(`> ${open || !rest.length ? [first, ...rest].join('\n') : first}`), span('dim', ` (${args.where}${open || !rest.length ? '' : `, ${rest.length} more lines, ${HINT}`})`))
+    parts.push(bold(`> ${open || !rest.length ? [first, ...rest].join('\n') : first}`), span('dim', ` (${args.where}${open || !rest.length ? '' : `, ${lines(rest.length, 'more')}, ${HINT}`})`))
     if (result) parts.push(output(...preview(result.text, 5, open, true), ...took()))
   } else {
     parts.push(bold(name), ' ', span('accent', args.path ?? args.note ?? ''))
     if (name === 'read' && result && !failed && !open) parts.push(span('dim', ` (${HINT})`))
     if (name === 'write' && args.content) parts.push(output(...preview(args.content, 10, open)))
     if (name === 'edit' && args.old_text != null) {
-      const lines = (text, sign) => text.split('\n').map(line => `${sign} ${line}\n`).join('')
-      parts.push(output(span('removed', lines(args.old_text, '-')), span('added', lines(args.new_text ?? '', '+').trimEnd())))
+      const marked = (text, sign) => text.split('\n').map(line => `${sign} ${line}\n`).join('')
+      parts.push(output(span('removed', marked(args.old_text, '-')), span('added', marked(args.new_text ?? '', '+').trimEnd())))
     }
     if (result && (failed || name === 'apply' || (name === 'read' && open) || !['read', 'write', 'edit'].includes(name))) {
       parts.push(output(...preview(result.text, 10, open), ...name === 'apply' ? took() : []))
@@ -140,7 +141,6 @@ function drawHello() {
   const hints = [['escape', 'interrupt'], ['enter', 'send'], ['shift+enter', 'new line'], ['ctrl+o', 'more']]
   const section = (title, ...children) => element('section', {}, element('h2', { textContent: `[${title}]` }), ...children)
   log.append(element('div', { className: 'hello' },
-    element('p', {}, element('b', { className: 'accent', textContent: 'szcz' })),
     element('p', {}, ...hints.flatMap(([name, action], i) => [...i ? [span('muted', ' · ')] : [], ...key(name, action)])),
     element('section', {}, element('p', { className: 'dim', style: 'margin: 0', textContent: 'This page can rewrite itself. Ask for a change and it edits its own code. Every version is kept.' })),
     section('Files', element('p', { className: 'dim', textContent: files.map(path => path.replace(/^app\//, '')).join(', ') })),
