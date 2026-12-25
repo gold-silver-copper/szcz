@@ -2,7 +2,7 @@
 
 A coding agent that lives in a web page and rewrites itself.
 
-**[Open szcz](https://gold-silver-copper.github.io/szcz/)**, sign in, and tell it what to become. It edits its own JavaScript, tests the result out of sight, and swaps itself for the new version while the chat goes on. No install, no server, no build step, no dependencies.
+**[Open szcz](https://grift.rs/szcz/)**, sign in, and tell it what to become. It edits its own JavaScript, tests the result out of sight, and swaps itself for the new version while the chat goes on. No install, no server, no build step, no dependencies.
 
 ## What powers it
 
@@ -35,7 +35,7 @@ Edits go to a work tree. To go live, a version has to start in a hidden frame wi
 The agent runs code in the page, on the same origin as the kernel. That is what lets it use every web API, and it also means the kernel is a guard against accidents, not against hostile code. Code that sets out to steal your credentials could do so. Use keys with a spending limit, and import only versions you trust.
 
 - ChatGPT tokens are kept in memory only, as OpenAI asks. They survive a reload, and are gone when you close the tab.
-- API keys are kept in `localStorage`, which every page on the same origin can read.
+- API keys are kept in `localStorage`, which every other page on the same origin (here, all of grift.rs) can read.
 - Your files and chats stay in your browser. Messages go straight to the provider you chose.
 
 ## Tests

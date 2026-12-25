@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>szcz agent</title>
+  <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./main.js"></script>
+</head>
+<body>
+  <nav>
+    <select id="chats" aria-label="Chat"></select>
+    <button id="new" type="button">New chat</button>
+  </nav>
+  <main id="log"></main>
+  <form id="composer">
+    <textarea id="input" rows="1" placeholder="Tell me what to become" aria-label="Message"></textarea>
+    <div class="row">
+      <select id="models" aria-label="Model" hidden></select>
+      <span class="gap"></span>
+      <button id="stop" type="button" hidden>Stop</button>
+      <button id="send">Send</button>
+    </div>
+  </form>
+</body>
+</html>
