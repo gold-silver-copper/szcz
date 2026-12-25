@@ -13,6 +13,11 @@ export async function serve() {
   const server = createServer(async (request, response) => {
     const url = new URL(request.url, 'http://x')
     if (url.pathname.startsWith('/mock/v1/')) return answer(mock, request, response, url)
+    if (url.pathname.startsWith('/openai/')) {
+      let body = ''
+      for await (const part of request) body += part
+      return response.end(mock.openai(url.pathname, body, request.headers))
+    }
     let path = normalize(decodeURIComponent(url.pathname.replace(/^\/szcz\//, '/')))
     try {
       if ((await stat(join(root, path))).isDirectory()) {

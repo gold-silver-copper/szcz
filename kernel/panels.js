@@ -39,7 +39,7 @@ export async function signInPanel(accounts) {
   const attempt = async work => {
     error.textContent = ''
     box.toggleAttribute('data-busy', true)
-    try { await work(); box.close() } catch (problem) { error.textContent = problem.message; await prepare() }
+    try { await work(); box.close() } catch (problem) { error.textContent = problem.message; box.scrollTop = 0; await prepare() }
     box.toggleAttribute('data-busy', false)
   }
   const complete = text => {
@@ -76,6 +76,7 @@ export async function signInPanel(accounts) {
   const baseKey = h('input', { id: 'base-key', type: 'password', placeholder: 'Key, if it needs one', autocomplete: 'off' })
 
   const box = dialog(status.signedIn ? status.label : 'Pick what powers szcz',
+    error,
     status.signedIn && h('div', { className: 'row' }, h('button', {
       type: 'button', textContent: 'Sign out',
       onclick: async () => {
@@ -102,7 +103,6 @@ export async function signInPanel(accounts) {
           event.preventDefault()
           attempt(() => accounts.useKey('custom', baseKey.value.trim(), base.value.trim().replace(/\/+$/, '')))
         } }, base, baseKey, h('button', { textContent: 'Connect' })))),
-    error,
     h('p', { className: 'fine', textContent: 'ChatGPT tokens stay in memory and end when you close the tab. API keys are saved in this browser. The agent runs code in this page, so use a key with a spending limit.' }))
 
   const onCallback = event => { if (attempts.some(candidate => siwc.matches(candidate, event.data))) complete(event.data) }

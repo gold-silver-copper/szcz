@@ -142,26 +142,29 @@ test('safe mode runs the original', async () => {
 
 async function playOpenAI() {
   const seen = { tokens: [], responses: [], authorize: null }
-  const headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' }
   const encode = value => Buffer.from(JSON.stringify(value)).toString('base64url')
+  // WebKit does not route requests of pages that have a service worker, so the
+  // page is pointed at the test server instead. OpenAI must never be contacted.
+  await context.addInitScript(() => {
+    const send = window.fetch
+    window.fetch = (url, init) => send.call(window, String(url).replace(/^https:\/\/(auth|api)\.openai\.com/, `${location.origin}/openai/$1`), init)
+  })
   await context.route('https://auth.openai.com/api/accounts/authorize**', route => {
     seen.authorize = new URL(route.request().url()).searchParams
     return route.fulfill({ contentType: 'text/html', body: 'consent' })
   })
-  await context.route('https://auth.openai.com/api/accounts/oauth/token', route => {
-    const form = new URLSearchParams(route.request().postData())
-    seen.tokens.push(form)
-    const claims = { iss: 'https://auth.openai.com', aud: 'oaiapp_test', exp: Date.now() / 1000 + 3600, nonce: seen.authorize.get('nonce'), sub: 'u1', email: 'fox@example.com' }
-    return route.fulfill({ headers, json: { access_token: 'SECRET-ACCESS', refresh_token: 'SECRET-REFRESH', id_token: `${encode({})}.${encode(claims)}.x`, expires_in: 3600, scope: seen.authorize.get('scope') } })
-  })
-  await context.route('https://api.openai.com/v1/**', route => {
-    const request = route.request()
-    if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers })
-    if (request.url().endsWith('/models')) return route.fulfill({ headers, json: { models: [{ slug: 'gpt-test', display_name: 'GPT Test', visibility: 'list' }] } })
-    seen.responses.push({ auth: request.headers().authorization, body: request.postDataJSON() })
+  server.mock.openai = (path, body, headers) => {
+    if (path === '/openai/auth/api/accounts/oauth/token') {
+      seen.tokens.push(new URLSearchParams(body))
+      const claims = { iss: 'https://auth.openai.com', aud: 'oaiapp_test', exp: Date.now() / 1000 + 3600, nonce: seen.authorize.get('nonce'), sub: 'u1', email: 'fox@example.com' }
+      return JSON.stringify({ access_token: 'SECRET-ACCESS', refresh_token: 'SECRET-REFRESH', id_token: `${encode({})}.${encode(claims)}.x`, expires_in: 3600, scope: seen.authorize.get('scope') })
+    }
+    if (path === '/openai/api/v1/models') return JSON.stringify({ models: [{ slug: 'gpt-test', display_name: 'GPT Test', visibility: 'list' }] })
+    assert.equal(path, '/openai/api/v1/responses')
+    seen.responses.push({ auth: headers.authorization, body: JSON.parse(body) })
     const events = [{ type: 'response.output_text.delta', delta: 'Hello from your plan.' }, { type: 'response.output_item.done', item: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'Hello from your plan.' }] } }, { type: 'response.completed' }]
-    return route.fulfill({ headers: { ...headers, 'content-type': 'text/event-stream' }, body: events.map(event => `data: ${JSON.stringify(event)}\n\n`).join('') })
-  })
+    return events.map(event => `data: ${JSON.stringify(event)}\n\n`).join('')
+  }
   return seen
 }
 
