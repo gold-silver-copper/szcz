@@ -5,7 +5,7 @@ import { tools } from './tools.js'
 
 const kernel = parent.szcz.connect(window)
 const $ = id => document.getElementById(id)
-const [log, input, send, stop, chats, models] = ['log', 'input', 'send', 'stop', 'chats', 'models'].map($)
+const [log, input, stop, working, chats, models, provider, usage] = ['log', 'input', 'stop', 'working', 'chats', 'models', 'provider', 'usage'].map($)
 
 const IDEAS = [
   'Turn yourself into a 1980s amber terminal',
@@ -26,6 +26,7 @@ const element = (tag, props = {}, ...children) => {
 let index = await kernel.kv.get('chats') ?? []
 let chat = await kernel.kv.get('chat:' + await kernel.kv.get('current')) ?? blank()
 let running = null
+const files = await kernel.fs.list()
 
 function blank() { return { id: crypto.randomUUID(), title: '', transcript: [], queue: [], resume: false } }
 
@@ -64,8 +65,12 @@ $('new').onclick = async () => {
 
 // --- drawing
 
-const toolViews = new Map()
+const views = new Map() // tool call id -> its block
+let expanded = false // ctrl+o opens or closes every block; a click does one
 let live = null
+
+const span = (className, textContent) => element('span', { className, textContent })
+const bold = textContent => element('b', { textContent })
 
 function follow(change) {
   const atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 80
@@ -73,38 +78,91 @@ function follow(change) {
   if (atEnd) log.scrollTop = log.scrollHeight
 }
 
-function describe({ name, args }) {
-  let parsed = {}
-  try { parsed = JSON.parse(args || '{}') } catch {}
-  const detail = parsed.path ?? parsed.note ?? parsed.code?.trim().split('\n')[0] ?? ''
-  return { title: `${name} ${detail}`, body: parsed.code ?? parsed.content ?? parsed.new_text ?? '' }
+const readArgs = args => { try { return JSON.parse(args || '{}') } catch { return {} } }
+const HINT = 'ctrl+o to expand'
+
+/** Some of the lines, and a note of how many are missing. */
+function preview(text, count, open, fromEnd = false) {
+  const lines = text.replace(/\n+$/, '').split('\n')
+  const hidden = lines.length - count
+  if (open || hidden <= 0) return [lines.join('\n')]
+  return fromEnd
+    ? [`... (${hidden} earlier lines, ${HINT})\n`, lines.slice(-count).join('\n')]
+    : [lines.slice(0, count).join('\n'), `\n... (${hidden} more lines, ${HINT})`]
+}
+
+function drawTool(view) {
+  const { call: { name }, args, result, open, node } = view
+  const failed = result?.error
+  const output = (...children) => element('div', { className: 'output' }, ...children)
+  const took = () => result.ms == null ? [] : [`\n\nTook ${(result.ms / 1000).toFixed(1)}s`]
+  const parts = []
+  if (name === 'js') {
+    const [first, ...rest] = (args.code ?? '').trim().split('\n')
+    parts.push(bold(`> ${open || !rest.length ? [first, ...rest].join('\n') : first}`), span('dim', ` (${args.where}${open || !rest.length ? '' : `, ${rest.length} more lines, ${HINT}`})`))
+    if (result) parts.push(output(...preview(result.text, 5, open, true), ...took()))
+  } else {
+    parts.push(bold(name), ' ', span('accent', args.path ?? args.note ?? ''))
+    if (name === 'read' && result && !failed && !open) parts.push(span('dim', ` (${HINT})`))
+    if (name === 'write' && args.content) parts.push(output(...preview(args.content, 10, open)))
+    if (name === 'edit' && args.old_text != null) {
+      const lines = (text, sign) => text.split('\n').map(line => `${sign} ${line}\n`).join('')
+      parts.push(output(span('removed', lines(args.old_text, '-')), span('added', lines(args.new_text ?? '', '+').trimEnd())))
+    }
+    if (result && (failed || name === 'apply' || (name === 'read' && open) || !['read', 'write', 'edit'].includes(name))) {
+      parts.push(output(...preview(result.text, 10, open), ...name === 'apply' ? took() : []))
+    }
+  }
+  node.className = `tool ${!result ? '' : failed ? 'failure' : 'success'}`
+  node.replaceChildren(...parts)
 }
 
 function drawEntry(entry) {
-  log.querySelector('.hello')?.remove()
   if (entry.role === 'user') return log.append(element('div', { className: 'user', textContent: entry.text }))
-  if (entry.role === 'tool') return toolViews.get(entry.id)?.append(element('pre', { textContent: entry.text }))
+  if (entry.role === 'tool') {
+    const view = views.get(entry.id)
+    if (view) { view.result = entry; drawTool(view) }
+    return
+  }
   if (entry.text) log.append(element('div', { className: 'assistant' }, markdown(entry.text)))
   for (const call of entry.calls) {
-    const { title, body } = describe(call)
-    const view = element('details', { className: 'tool' }, element('summary', { textContent: title }), ...body ? [element('pre', { textContent: body })] : [])
-    toolViews.set(call.id, view)
-    log.append(view)
+    const view = { call, args: readArgs(call.args), result: null, open: expanded, node: element('div') }
+    view.node.onclick = () => { if (getSelection().isCollapsed) { view.open = !view.open; drawTool(view) } }
+    views.set(call.id, view)
+    drawTool(view)
+    log.append(view.node)
   }
+}
+
+const key = (name, action) => [span('dim', name), span('muted', ` ${action}`)]
+
+function drawHello() {
+  const hints = [['escape', 'interrupt'], ['enter', 'send'], ['shift+enter', 'new line'], ['ctrl+o', 'more']]
+  const section = (title, ...children) => element('section', {}, element('h2', { textContent: `[${title}]` }), ...children)
+  log.append(element('div', { className: 'hello' },
+    element('p', {}, element('b', { className: 'accent', textContent: 'szcz' })),
+    element('p', {}, ...hints.flatMap(([name, action], i) => [...i ? [span('muted', ' · ')] : [], ...key(name, action)])),
+    element('section', {}, element('p', { className: 'dim', style: 'margin: 0', textContent: 'This page can rewrite itself. Ask for a change and it edits its own code. Every version is kept.' })),
+    section('Files', element('p', { className: 'dim', textContent: files.map(path => path.replace(/^app\//, '')).join(', ') })),
+    section('Try', element('div', { className: 'ideas' }, ...IDEAS.map(text => element('button', { type: 'button', textContent: text, onclick: () => submit(text) }))))))
+}
+
+const short = count => count < 1000 ? `${count}` : count < 1e6 ? `${(count / 1000).toFixed(count < 1e4 ? 1 : 0)}k` : `${(count / 1e6).toFixed(1)}M`
+
+function drawUsage() {
+  const total = { input: 0, output: 0, cached: 0 }
+  for (const entry of chat.transcript) for (const kind in total) total[kind] += entry.usage?.[kind] ?? 0
+  usage.textContent = [['↑', total.input], ['↓', total.output], ['R', total.cached]].filter(([, count]) => count).map(([sign, count]) => sign + short(count)).join(' ')
 }
 
 function draw() {
   log.replaceChildren()
-  toolViews.clear()
+  views.clear()
   live = null
-  if (!chat.transcript.length) {
-    log.append(element('section', { className: 'hello' },
-      element('h1', { textContent: 'This page can rewrite itself.' }),
-      element('p', { textContent: 'Ask for a change and it edits its own code. Every version is kept, so you can always go back.' }),
-      element('div', { className: 'ideas' }, ...IDEAS.map(text => element('button', { type: 'button', textContent: text, onclick: () => submit(text) })))))
-  }
+  drawHello()
   chat.transcript.forEach(drawEntry)
-  log.scrollTop = log.scrollHeight
+  drawUsage()
+  log.scrollTop = chat.transcript.length ? log.scrollHeight : 0
 }
 
 function drawDelta(delta) {
@@ -139,12 +197,26 @@ async function submit(text) {
   if (!running) await go()
 }
 
+const FRAMES = '⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏'
+let spinner
+
+/** Shows the spinner in the editor's border until the returned function is called. */
+function spin() {
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches
+  let frame = 0
+  const step = () => { working.textContent = `${FRAMES[frame++ % FRAMES.length]} Working...` }
+  clearInterval(spinner)
+  step()
+  if (!still) spinner = setInterval(step, 80)
+  working.hidden = stop.hidden = false
+  return () => { clearInterval(spinner); working.hidden = stop.hidden = true }
+}
+
 async function go() {
   const controller = running = new AbortController()
   const mine = chat
   const current = work => (...args) => { if (chat === mine) work(...args) }
-  const working = element('p', { className: 'working', textContent: 'Working…' })
-  stop.hidden = false
+  const settle = spin()
   try {
     const { selected } = await kernel.llm.models()
     if (!selected) throw new Error('This account has no usable models.')
@@ -158,15 +230,14 @@ async function go() {
         entry: current(entry => follow(() => {
           if (entry.role === 'assistant') { live?.node.remove(); live = null }
           drawEntry(entry)
-          log.append(working)
+          drawUsage()
         })),
       },
     })
   } catch (error) {
     if (!controller.signal.aborted) current(showError)(error)
   } finally {
-    working.remove()
-    if (running === controller) { running = null; stop.hidden = true }
+    if (running === controller) { running = null; settle() }
   }
 }
 
@@ -180,12 +251,22 @@ input.onkeydown = event => {
   if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); $('composer').requestSubmit() }
 }
 stop.onclick = () => running?.abort()
+addEventListener('keydown', event => {
+  if (event.key === 'Escape' && !event.isComposing) running?.abort()
+  if (event.key.toLowerCase() === 'o' && event.ctrlKey && !event.shiftKey && !event.altKey) {
+    event.preventDefault()
+    expanded = !expanded
+    follow(() => views.forEach(view => { view.open = expanded; drawTool(view) }))
+  }
+})
 
 // --- account
 
 async function showModels() {
+  const status = kernel.llm.status()
   models.hidden = true
-  if (!kernel.llm.status().signedIn) return
+  provider.textContent = status.signedIn ? `(${status.provider})` : 'not signed in'
+  if (!status.signedIn) return
   try {
     const { models: list, selected } = await kernel.llm.models()
     models.replaceChildren(...list.map(({ id, label }) => new Option(label, id, false, id === selected)))

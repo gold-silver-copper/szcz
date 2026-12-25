@@ -48,7 +48,7 @@ async function connect() {
 
 async function say(text) {
   await agent().locator('#input').fill(text)
-  await agent().locator('#send').click()
+  await agent().locator('#input').press('Enter')
 }
 
 test('the agent rewrites itself and carries on in the new version', async () => {
@@ -133,10 +133,34 @@ test('an endless worker can be stopped', async () => {
   server.mock.script = [{ calls: [['js', { where: 'worker', code: 'while (true);' }]] }, { text: 'Still here.' }]
   await say('spin')
   await agent().locator('.tool').waitFor()
-  await agent().locator('#stop').click()
+  await agent().getByText('Working...').waitFor()
+  await page.keyboard.press('Escape')
   await agent().locator('#stop').waitFor({ state: 'hidden' })
   await say('there?')
   await agent().getByText('Still here.').waitFor()
+})
+
+test('tool blocks show how it went, and open with ctrl+o', async () => {
+  await open()
+  await connect()
+  server.mock.script = [
+    { text: 'Looking at my **style** first, then `main.js`.', calls: [['read', { path: 'app/style.css' }], ['read', { path: 'app/nope.js' }], ['js', { where: 'page', code: "for (let i = 1; i < 9; i++) console.log('line ' + i)\nreturn 'end'" }], ['edit', { path: 'app/prompt.js', old_text: 'be bold', new_text: 'be brave' }]] },
+    { text: '## Done\n\n- one\n- two\n\n```js\nconst fox = 1\n```' },
+  ]
+  await say('show me your blocks')
+  await agent().getByText('Done').waitFor()
+  const tool = agent().locator('.tool')
+  assert.deepEqual(await tool.evaluateAll(all => all.map(node => node.className)), ['tool success', 'tool failure', 'tool success', 'tool success'])
+  assert.match(await tool.nth(2).innerText(), /4 earlier lines[^]*end[^]*Took/)
+  await page.screenshot({ path: `shots/${name}-blocks.png` })
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await page.screenshot({ path: `shots/${name}-blocks-dark.png` })
+  await page.keyboard.press('Control+o')
+  await tool.nth(2).getByText('line 1').waitFor()
+  assert.match(await tool.nth(0).innerText(), /color-scheme/)
+  await page.keyboard.press('Control+o')
+  await agent().locator('#new').click()
+  await page.screenshot({ path: `shots/${name}-start-dark.png` })
 })
 
 test('safe mode runs the original', async () => {

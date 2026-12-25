@@ -48,4 +48,4 @@ The agent runs code in the page, on the same origin as the kernel. That is what 
 
 CI runs unit tests, then the whole loop in Chromium, Firefox and WebKit against a scripted model. To run them yourself: `node --test test/unit.test.mjs test/local.test.mjs`, and `npm install --no-save playwright && node --test test/browser.test.mjs`.
 
-MIT licensed.
+MIT licensed. The look and colours follow [Pi](https://github.com/earendil-works/pi), also MIT.
