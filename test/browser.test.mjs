@@ -184,7 +184,9 @@ async function chatOnPlan(seen) {
 test('ChatGPT sign-in works on a hosted page by pasting the address', async () => {
   const seen = await playOpenAI()
   await open()
+  await page.screenshot({ path: `shots/${name}-sign-in.png` })
   const { address } = await startSignIn(seen)
+  await page.screenshot({ path: `shots/${name}-sign-in-paste.png` })
   assert.equal(seen.authorize.get('redirect_uri'), 'http://127.0.0.1:1455/auth/callback')
   await page.locator('#callback').fill(address)
   await chatOnPlan(seen)
