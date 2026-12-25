@@ -1,4 +1,4 @@
-// Serves the site like GitHub Pages does (/szcz/) and like a local checkout (/),
+// Serves the site like GitHub Pages does, at /szcz/,
 // plus a scripted OpenAI-compatible model at /mock/v1.
 import { createServer } from 'node:http'
 import { readFile, stat } from 'node:fs/promises'
@@ -13,11 +13,7 @@ export async function serve() {
   const server = createServer(async (request, response) => {
     const url = new URL(request.url, 'http://x')
     if (url.pathname.startsWith('/mock/v1/')) return answer(mock, request, response, url)
-    if (url.pathname.startsWith('/openai/')) {
-      let body = ''
-      for await (const part of request) body += part
-      return response.end(mock.openai(url.pathname, body, request.headers))
-    }
+    if (url.pathname === '/authorize') return response.writeHead(302, { location: mock.approve(url.searchParams) }).end()
     let path = normalize(decodeURIComponent(url.pathname.replace(/^\/szcz\//, '/')))
     try {
       if ((await stat(join(root, path))).isDirectory()) {

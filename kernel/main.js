@@ -2,7 +2,7 @@
 // changes before they go live, keeps versions, and holds the credentials.
 import * as store from './store.js'
 import { createAccounts } from './accounts.js'
-import { signInPanel, toast, versionsPanel } from './panels.js'
+import { signInPanel, toast, versionsPanel, welcome } from './panels.js'
 
 const PROBE_MS = 8000
 const LIVE_MS = 10000
@@ -224,7 +224,9 @@ async function start() {
   if (!await store.tree('live')) await store.plant('Original', await latestSeed())
   if (new URLSearchParams(location.search).has('safe')) await bootSafe()
   else await bootLive()
-  if (!accounts.status().signedIn && !document.querySelector('dialog')) signInPanel(accounts)
+  if (accounts.event?.kind === 'new') welcome()
+  else if (accounts.event?.kind === 'error') signInPanel(accounts, accounts.event.message)
+  else if (!accounts.status().signedIn && !document.querySelector('dialog')) signInPanel(accounts)
   followSite().catch(error => console.warn('No site update:', error))
 }
 

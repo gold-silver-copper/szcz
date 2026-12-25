@@ -1,4 +1,3 @@
-import * as siwc from './siwc.js'
 import * as store from './store.js'
 import { guessProvider } from './accounts.js'
 
@@ -27,49 +26,24 @@ export function toast(message) {
   toastTimer = setTimeout(() => { box.hidden = true }, 9000)
 }
 
-const callbacks = new BroadcastChannel('szcz-auth')
-
-export async function signInPanel(accounts) {
+export function signInPanel(accounts, message = '') {
   const status = accounts.status()
-  const local = location.hostname === '127.0.0.1' && location.pathname === '/'
-  const redirectUri = `http://127.0.0.1:${local ? location.port || 80 : 1455}/auth/callback`
-  const error = h('p', { className: 'error', role: 'alert' })
-  let attempts = []
-
+  const error = h('p', { className: 'error', role: 'alert', textContent: message })
   const attempt = async work => {
     error.textContent = ''
     box.toggleAttribute('data-busy', true)
-    try { await work(); box.close() } catch (problem) { error.textContent = problem.message; box.scrollTop = 0; await prepare() }
+    try { await work(); box.close() } catch (problem) { error.textContent = problem.message; box.scrollTop = 0 }
     box.toggleAttribute('data-busy', false)
   }
-  const complete = text => {
-    const pending = attempts.find(candidate => siwc.matches(candidate, text)) ?? attempts[0]
-    return attempt(async () => {
-      const { isNew } = await accounts.finishChatGPT(pending, text)
-      if (isNew) queueMicrotask(welcome)
-    })
-  }
 
-  // Real links, prepared in advance: no popup blocker gets in the way.
-  const links = h('div', { className: 'stack' })
-  const prepare = async () => {
-    const saved = accounts.registrations()
-    attempts = await Promise.all([...saved, null].map(registration => siwc.begin({ registration, hostId: accounts.hostId(), redirectUri })))
-    links.replaceChildren(...attempts.map(({ url, registration }) => h('a', {
-      className: registration || !saved.length ? 'button chatgpt' : 'button', href: url, target: '_blank', rel: 'noopener',
-      textContent: registration ? `Continue with ChatGPT as ${registration.email || 'your account'}` : saved.length ? 'Another ChatGPT account' : 'Continue with ChatGPT',
-      onclick: () => { step.hidden = false; if (!local) setTimeout(() => address.focus()) },
-    })))
-  }
-
-  const address = h('input', { id: 'callback', placeholder: 'http://127.0.0.1:1455/auth/callback?code=…', autocomplete: 'off', spellcheck: false })
-  address.oninput = () => { if (/[?&]state=/.test(address.value)) { const text = address.value; address.value = ''; complete(text) } }
-  const step = h('div', { className: 'step', hidden: true }, local
-    ? h('p', { textContent: 'Approve access in the other tab. This one finishes by itself.' })
-    : [
-        h('p', {}, h('b', { textContent: 'Approve access, then bring the address back. ' }), 'The other tab will end on a page that says it can’t connect. That is expected. Copy the whole address from its address bar and paste it here.'),
-        h('label', { htmlFor: 'callback', textContent: 'Address from the other tab' }), address,
-      ])
+  const known = accounts.chatgpt()
+  const chatgpt = known
+    ? h('div', { className: 'stack' },
+        known.map(({ id, email }) => h('a', { className: 'button chatgpt', href: `./auth/login?account=${encodeURIComponent(id)}`, textContent: `Continue with ChatGPT as ${email || 'your account'}` })),
+        h('a', { className: known.length ? 'button' : 'button chatgpt', href: './auth/login', textContent: known.length ? 'Another ChatGPT account' : 'Continue with ChatGPT' }))
+    : h('div', { className: 'step' },
+        h('p', {}, 'OpenAI only lets apps on your own computer use a ChatGPT plan. With ', h('a', { href: 'https://nodejs.org', target: '_blank', rel: 'noopener', textContent: 'Node.js' }), ' installed, run this and szcz opens with a one-click sign-in:'),
+        h('code', { textContent: 'npx github:gold-silver-copper/szcz' }))
 
   const key = h('input', { type: 'password', id: 'key', placeholder: 'Paste an API key', autocomplete: 'off', required: true })
   const base = h('input', { id: 'base', type: 'url', placeholder: 'http://localhost:11434/v1', required: true })
@@ -84,7 +58,7 @@ export async function signInPanel(accounts) {
         if (!await accounts.signOut()) toast('Signed out here, but OpenAI did not confirm it. You can disconnect szcz in ChatGPT settings.')
       },
     })),
-    h('section', {}, h('h3', { textContent: 'ChatGPT Plus or Pro' }), h('p', { textContent: 'Uses the plan you already pay for. No API key.' }), links, step),
+    h('section', {}, h('h3', { textContent: 'ChatGPT Plus or Pro' }), h('p', { textContent: 'Uses the plan you already pay for. No API key.' }), chatgpt),
     h('section', {}, h('h3', { textContent: 'Gemini, Claude or OpenAI key' }),
       h('p', {}, 'Google gives out ', h('a', { href: 'https://aistudio.google.com/apikey', target: '_blank', rel: 'noopener', textContent: 'Gemini keys' }), ' with a free tier. Claude and Gemini subscriptions can’t be used by other apps, so those need a key.'),
       h('form', { className: 'row', onsubmit: event => {
@@ -103,15 +77,10 @@ export async function signInPanel(accounts) {
           event.preventDefault()
           attempt(() => accounts.useKey('custom', baseKey.value.trim(), base.value.trim().replace(/\/+$/, '')))
         } }, base, baseKey, h('button', { textContent: 'Connect' })))),
-    h('p', { className: 'fine', textContent: 'ChatGPT tokens stay in memory and end when you close the tab. API keys are saved in this browser. The agent runs code in this page, so use a key with a spending limit.' }))
-
-  const onCallback = event => { if (attempts.some(candidate => siwc.matches(candidate, event.data))) complete(event.data) }
-  callbacks.addEventListener('message', onCallback)
-  box.addEventListener('close', () => callbacks.removeEventListener('message', onCallback))
-  await prepare()
+    h('p', { className: 'fine', textContent: 'API keys are saved in this browser. The agent runs code in this page, so use a key with a spending limit.' }))
 }
 
-function welcome() {
+export function welcome() {
   const box = dialog('You’re using your ChatGPT plan',
     h('p', {}, 'Requests in szcz count towards your ChatGPT plan. You can set a limit in ', h('a', { href: 'https://chatgpt.com/settings/usage', target: '_blank', rel: 'noopener', textContent: 'ChatGPT settings' }), '.'),
     h('button', { type: 'button', className: 'primary', textContent: 'Got it', onclick: () => box.close() }))

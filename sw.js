@@ -1,6 +1,6 @@
 // Serves the agent's own source out of IndexedDB, so plain ES module imports
 // work on files the agent has just written. Never modified by the agent.
-const CACHE = 'szcz-kernel-1'
+const CACHE = 'szcz-kernel-2'
 const SCOPE = new URL(self.registration.scope).pathname
 const SHELL = ['./', 'kernel/main.js', 'kernel/store.js', 'kernel/accounts.js', 'kernel/siwc.js', 'kernel/panels.js', 'kernel/style.css', 'seed/manifest.json']
 const TYPES = {
@@ -24,7 +24,10 @@ self.addEventListener('install', event => {
   })())
 })
 
-self.addEventListener('activate', event => event.waitUntil(self.clients.claim()))
+self.addEventListener('activate', event => event.waitUntil((async () => {
+  for (const name of await caches.keys()) if (name.startsWith('szcz-') && name !== CACHE) await caches.delete(name)
+  await self.clients.claim()
+})()))
 
 self.addEventListener('fetch', event => {
   const url = new URL(event.request.url)
@@ -78,15 +81,4 @@ function readTree(name) {
   })
 }
 
-// OpenAI asks apps to keep ChatGPT tokens out of browser storage. They live in
-// page memory; this holds them, also only in memory, while the page reloads.
-let stash = null
-self.addEventListener('message', event => {
-  const { type, value } = event.data ?? {}
-  if (type === 'claim') event.waitUntil(self.clients.claim())
-  if (type === 'stash') {
-    stash = value
-    event.waitUntil(new Promise(resolve => setTimeout(() => { if (stash === value) stash = null; resolve() }, 20000)))
-  }
-  if (type === 'take') { event.ports[0].postMessage(stash); stash = null }
-})
+self.addEventListener('message', event => { if (event.data?.type === 'claim') event.waitUntil(self.clients.claim()) })

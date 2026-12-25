@@ -5,14 +5,13 @@ import * as siwc from '../kernel/siwc.js'
 import { guessProvider, listModels, pickModel } from '../kernel/accounts.js'
 import { repair } from '../seed/app/agent.js'
 import { sse, stream } from '../seed/app/ai.js'
+import { json, jwt, keys } from './openai.mjs'
 
-const encode = value => Buffer.from(JSON.stringify(value)).toString('base64url')
-const jwt = claims => `${encode({ alg: 'RS256' })}.${encode(claims)}.sig`
-const json = (body, status = 200) => new Response(JSON.stringify(body), { status })
+const answers = (body, status) => async url => url.endsWith('jwks.json') ? json(keys) : json(body, status)
 const start = (registration = null) => siwc.begin({ registration, hostId: 'urn:uuid:1', redirectUri: 'http://127.0.0.1:1455/auth/callback' })
 const claims = (pending, changes) => ({ iss: siwc.ISSUER, aud: 'oaiapp_1', exp: Date.now() / 1000 + 60, nonce: pending.nonce, sub: 'user', email: 'a@b.c', ...changes })
 const tokens = (id_token, scope = 'openid chatgpt.tokens.use.direct') => ({ access_token: 'at', refresh_token: 'rt', id_token, scope, expires_in: 3600 })
-const callback = pending => `http://127.0.0.1:1455/auth/callback?code=abc&state=${pending.state}&client_id=oaiapp_1`
+const callback = pending => `?code=abc&state=${pending.state}&client_id=oaiapp_1`
 
 test('the authorization request follows the open-source contract', async () => {
   const pending = await start()
@@ -31,7 +30,7 @@ test('the authorization request follows the open-source contract', async () => {
 test('a callback becomes a session', async () => {
   const pending = await start()
   let sent
-  const result = await siwc.finish(pending, `  ${callback(pending)}\n`, async (url, init) => { sent = { url, body: init.body }; return json(tokens(jwt(claims(pending)))) })
+  const result = await siwc.finish(pending, callback(pending), async (url, init) => { if (init) sent = { url, body: init.body }; return answers(tokens(jwt(claims(pending))))(url) })
   assert.equal(sent.url, 'https://auth.openai.com/api/accounts/oauth/token')
   assert.equal(sent.body.get('client_id'), 'oaiapp_1')
   assert.equal(sent.body.get('code_verifier'), pending.verifier)
@@ -44,8 +43,8 @@ test('bad callbacks are refused before any code is sent', async () => {
   const pending = await start()
   const never = () => assert.fail('must not exchange')
   const refused = (text, pattern, from = pending) => assert.rejects(siwc.finish(from, text, never), pattern)
-  await refused('hello', /whole address/)
-  await refused(callback({ state: 'other' }), /older attempt/)
+  await refused('', /too old/)
+  await refused(callback({ state: 'other' }), /too old/)
   await refused(`${callback(pending)}&iss=https%3A%2F%2Fevil.example`, /did not come from OpenAI/)
   await refused(`?error=access_denied&state=${pending.state}`, /declined/)
   await refused(`?code=abc&state=${pending.state}`, /no sign-in code/)
@@ -56,13 +55,18 @@ test('bad callbacks are refused before any code is sent', async () => {
 test('identity tokens for someone or something else are refused', async () => {
   const pending = await start()
   for (const change of [{ iss: 'x' }, { aud: 'x' }, { exp: 1 }, { nonce: 'x' }, { sub: '' }]) {
-    await assert.rejects(siwc.finish(pending, callback(pending), async () => json(tokens(jwt(claims(pending, change))))), /did not match/, JSON.stringify(change))
+    await assert.rejects(siwc.finish(pending, callback(pending), answers(tokens(jwt(claims(pending, change))))), /did not match/, JSON.stringify(change))
   }
+  const good = jwt(claims(pending))
+  const [head, , signature] = good.split('.')
+  const forged = `${head}.${jwt(claims(pending, { sub: 'other' })).split('.')[1]}.${signature}`
+  await assert.rejects(siwc.finish(pending, callback(pending), answers(tokens(forged))), /did not match/)
+  await assert.rejects(siwc.finish(pending, callback(pending), answers(tokens(jwt(claims(pending), { alg: 'none' })))), /could not be checked/)
 })
 
 test('missing plan permission asks for consent next time', async () => {
   const pending = await start()
-  const result = await siwc.finish(pending, callback(pending), async () => json(tokens(jwt(claims(pending)), 'openid')))
+  const result = await siwc.finish(pending, callback(pending), answers(tokens(jwt(claims(pending)), 'openid')))
   assert.equal(result.planUse, false)
   assert.equal(new URL((await start(result.registration)).url).searchParams.get('prompt'), 'consent')
 })
