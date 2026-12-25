@@ -48,7 +48,7 @@ async function connect() {
 
 async function say(text) {
   await agent().locator('#input').fill(text)
-  await agent().locator('#send').click()
+  await agent().getByRole('button', { name: 'Send' }).click()
 }
 
 test('the agent rewrites itself and carries on in the new version', async () => {
@@ -57,13 +57,13 @@ test('the agent rewrites itself and carries on in the new version', async () => 
   server.mock.script = [
     { calls: [['read', { path: 'app/style.css' }]] },
     { calls: [['write', { path: 'app/extra.js', content: "document.body.style.backgroundColor = 'rgb(1, 2, 3)'\n" }], ['edit', { path: 'app/main.js', old_text: "import { run } from './agent.js'", new_text: "import { run } from './agent.js'\nimport './extra.js'" }], ['apply', { note: 'Go dark' }]] },
-    { text: 'I am **dark** now.' },
+    { text: '<p>I am <strong>dark</strong> now.' },
   ]
   await say('go dark')
   await agent().getByText('I am dark now.').waitFor()
   assert.equal(await agent().locator('body').evaluate(body => getComputedStyle(body).backgroundColor), 'rgb(1, 2, 3)')
   assert.match(last(last(server.mock.requests).messages).content, /went live/)
-  assert.equal(await agent().locator('.user').count(), 1)
+  assert.equal(await agent().getByRole('heading', { name: 'You' }).count(), 1)
 
   await page.reload()
   await agent().getByText('I am dark now.').waitFor()
@@ -75,7 +75,7 @@ test('the agent rewrites itself and carries on in the new version', async () => 
   await agent().getByText('No click needed.').waitFor()
 
   await page.locator('#history').click()
-  await page.locator('.versions li', { hasText: 'Original' }).getByRole('button').click()
+  await page.locator('dialog li', { hasText: 'Original' }).getByRole('button').click()
   await page.locator('dialog').waitFor({ state: 'detached' })
   assert.notEqual(await agent().locator('body').evaluate(body => getComputedStyle(body).backgroundColor), 'rgb(1, 2, 3)')
 })
@@ -132,18 +132,71 @@ test('an endless worker can be stopped', async () => {
   await connect()
   server.mock.script = [{ calls: [['js', { where: 'worker', code: 'while (true);' }]] }, { text: 'Still here.' }]
   await say('spin')
-  await agent().locator('.tool').waitFor()
-  await agent().locator('#stop').click()
+  await agent().locator('details').waitFor()
+  await page.keyboard.press('Escape')
   await agent().locator('#stop').waitFor({ state: 'hidden' })
   await say('there?')
   await agent().getByText('Still here.').waitFor()
+})
+
+test('chats are pages: links, titles and the back button work', async () => {
+  await open()
+  await page.screenshot({ path: `shots/${name}-first-visit.png` })
+  await connect()
+  server.mock.script = [{ text: '<p>First answer.</p>' }, { text: '<p>Second answer.</p>' }]
+  await say('one')
+  await agent().getByText('First answer.').waitFor()
+  assert.equal(await page.title(), 'one - szcz')
+  await page.getByRole('link', { name: 'szcz' }).click()
+  await agent().getByRole('link', { name: 'one' }).waitFor()
+  await page.screenshot({ path: `shots/${name}-home.png` })
+  await say('two')
+  await agent().getByText('Second answer.').waitFor()
+  await page.goBack()
+  await agent().getByRole('heading', { name: 'Chats' }).waitFor()
+  await page.goBack()
+  await agent().getByText('First answer.').waitFor()
+  const url = page.url()
+  await page.goto('about:blank')
+  await page.goto(url)
+  await agent().getByText('First answer.').waitFor()
+})
+
+test('answers are HTML that cannot do anything', async () => {
+  await open()
+  await connect()
+  const requests = []
+  page.on('request', request => requests.push(request.url()))
+  server.mock.script = [
+    { text: '<p>Working on it.</p>', calls: [['read', { path: 'app/style.css' }], ['read', { path: 'app/nope.js' }], ['edit', { path: 'app/prompt.js', old_text: 'restyle freely', new_text: 'restyle boldly' }]] },
+    { text: `<h3>Done</h3><table border="1"><tr><th>File<th>Change<tr><td><code>prompt.js</code><td>bolder</table>
+<p onclick="top.hit = 1">All <a href="javascript:top.hit = 2">bad</a> and <a href="https://example.com/">good</a>.</p>
+<script>top.hit = 3</scr` + `ipt><img src="x" onerror="top.hit = 4"><img src="https://evil.example/?secret"><svg width="80" height="20" viewBox="0 0 80 20" onload="top.hit = 5"><rect width="80" height="20" fill="teal"/><foreignObject><iframe src="https://evil.example/frame"></iframe></foreignObject></svg>
+<form action="https://evil.example/"><button>x</button></form><style>body { background: url(https://evil.example/css) }</style><p style="position:fixed">end</p>` },
+  ]
+  await say('answer me')
+  await agent().getByText('end', { exact: true }).waitFor()
+  await agent().locator('#working').waitFor({ state: 'hidden' })
+  await page.screenshot({ path: `shots/${name}-answer.png` })
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await agent().locator('details').nth(2).locator('summary').click()
+  await page.screenshot({ path: `shots/${name}-answer-dark.png` })
+  assert.equal(await page.evaluate(() => window.hit), undefined)
+  assert.deepEqual(requests.filter(url => url.includes('evil')), [])
+  const main = agent().locator('#log')
+  assert.equal(await main.locator('script, style, iframe, form, button, [onclick], [onload], [onerror], [style*=fixed]').count(), 0)
+  assert.deepEqual(await main.locator('a').evaluateAll(all => all.map(a => a.getAttribute('href'))), [null, 'https://example.com/'])
+  assert.equal(await main.locator('td').count(), 2)
+  assert.equal(await main.locator('svg rect').count(), 1)
+  assert.match(await agent().locator('details').nth(1).locator('summary').innerText(), /failed/)
+  assert.equal(await main.locator('del').innerText(), 'restyle freely')
 })
 
 test('safe mode runs the original', async () => {
   await open()
   await open('/szcz/?safe')
   await page.getByText('Safe mode: running the original').waitFor()
-  await agent().getByText('This page can rewrite itself.').waitFor()
+  await agent().getByText('it can rewrite itself').waitFor()
 })
 
 test('a hosted page explains how to use a ChatGPT plan', async () => {
@@ -170,6 +223,7 @@ test('ChatGPT sign-in is one click on a local copy, and lasts', async () => {
     page = await context.newPage()
     await page.goto(app.origin)
     await page.getByRole('button', { name: 'Using ChatGPT plan' }).waitFor()
+    await agent().getByRole('link', { name: 'hello' }).click()
     await agent().getByText('Hello from your plan.').waitFor()
     assert.equal(await page.locator('dialog').count(), 0)
     assert.equal(openai.seen.tokens.length, 1)

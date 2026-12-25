@@ -1,7 +1,8 @@
 // Three wire formats behind one stream. Transcript entries are
 //   { role: 'user', text }
 //   { role: 'assistant', text, calls: [{ id, name, args }], raw: { from, items } }
-//   { role: 'tool', id, name, text }
+//   { role: 'tool', id, name, text, ms, error }
+// An assistant entry may have `usage`: { input, output, cached } in tokens, `input` without `cached`.
 // `raw` is what the provider sent, replayed exactly to the same model so that
 // reasoning and signatures survive. Other models get the plain form.
 
@@ -67,6 +68,7 @@ async function send(llm, body, signal) {
 }
 
 const replay = (entry, from) => entry.raw?.from === from && entry.raw.items.length ? entry.raw.items : null
+const tokens = (all, output, cached) => ({ input: (all ?? 0) - (cached ?? 0), output: output ?? 0, cached: cached ?? 0 })
 const cutOff = () => new ModelError('The reply was cut off before it finished. Ask for it in smaller steps.', 'cut_off')
 
 const responses = {
@@ -93,7 +95,11 @@ const responses = {
       else if (event.type === 'response.output_item.done') {
         message.raw.items.push(event.item)
         if (event.item.type === 'function_call') message.calls.push({ id: event.item.call_id, name: event.item.name, args: event.item.arguments })
-      } else if (event.type === 'response.completed') return
+      } else if (event.type === 'response.completed') {
+        const used = event.response?.usage
+        if (used) message.usage = tokens(used.input_tokens, used.output_tokens, used.input_tokens_details?.cached_tokens)
+        return
+      }
       else if (event.type === 'response.incomplete') throw cutOff()
       else if (event.type === 'response.failed') throw failure(event.response?.error, 'The model failed')
       else if (event.type === 'error') throw failure(event.error ?? event, 'The model failed')
@@ -103,9 +109,10 @@ const responses = {
 }
 
 const chat = {
-  build({ model, system, tools, transcript, from }) {
+  build({ model, system, tools, transcript, from, provider }) {
     return {
       model, stream: true,
+      ...provider !== 'custom' && { stream_options: { include_usage: true } }, // unknown servers may refuse it
       tools: tools.map(({ name, description, parameters }) => ({ type: 'function', function: { name, description, parameters } })),
       messages: [{ role: 'system', content: system }, ...transcript.flatMap(entry => {
         if (entry.role === 'user') return { role: 'user', content: entry.text }
@@ -124,6 +131,7 @@ const chat = {
     let text = ''
     for await (const event of events) {
       if (event.error) throw failure(event.error, 'The model failed')
+      if (event.usage) message.usage = tokens(event.usage.prompt_tokens, event.usage.completion_tokens, event.usage.prompt_tokens_details?.cached_tokens)
       const choice = event.choices?.[0]
       if (!choice) continue
       const delta = choice.delta ?? {}
@@ -191,6 +199,8 @@ const messages = {
     let ended = false
     for await (const event of events) {
       if (event.type === 'error') throw failure(event.error, 'The model failed')
+      const used = event.message?.usage ?? event.usage
+      if (used) message.usage = { ...message.usage, ...used.input_tokens != null && { input: used.input_tokens + (used.cache_creation_input_tokens ?? 0), cached: used.cache_read_input_tokens ?? 0 }, output: used.output_tokens ?? 0 }
       if (event.type === 'content_block_start') {
         blocks[event.index] = { ...event.content_block }
         if (event.content_block.type === 'tool_use') blocks[event.index].input = ''

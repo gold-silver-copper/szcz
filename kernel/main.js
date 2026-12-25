@@ -73,6 +73,14 @@ function api(frame) {
       request: async (body, signal) => { readOnly(); return accounts.request(body, signal) },
       onChange: listener => frame.listeners.add(listener),
     },
+    /** The part of the page address after #, which names the open chat. */
+    route: {
+      get: () => decodeURIComponent(location.hash.slice(1)),
+      push(id) { if (!probe) history.pushState(null, '', '#' + encodeURIComponent(id)) },
+      href: id => `${location.pathname}${location.search}#${encodeURIComponent(id)}`,
+      title(text) { if (!probe) document.title = text ? `${text} - szcz` : 'szcz' },
+      onChange: listener => frame.routes.add(listener),
+    },
     signIn: () => { readOnly(); return signInPanel(accounts) },
     /** Starts the edited code out of sight. Returns null, or what went wrong. */
     async check() { readOnly(); return check() },
@@ -92,7 +100,7 @@ function openFrame(mode) {
   const el = document.createElement('iframe')
   el.title = mode === 'probe' ? 'Test start' : 'Agent'
   el.className = 'waiting'
-  const frame = { el, mode, errors: [], listeners: new Set() }
+  const frame = { el, mode, errors: [], listeners: new Set(), routes: new Set() }
   frame.ready = new Promise(resolve => { frame.markReady = resolve })
   frame.failed = new Promise(resolve => { frame.fail = resolve })
   el.src = mode === 'safe' ? './seed/app/index.html' : `./vfs/${mode === 'probe' ? 'work' : 'live'}/app/index.html`
@@ -160,7 +168,7 @@ async function bootSafe() {
 
 function leaveSafeMode() {
   document.getElementById('mode').textContent = ''
-  history.replaceState(null, '', location.pathname)
+  history.replaceState(null, '', location.pathname + location.hash)
 }
 
 async function latestSeed() {
@@ -206,6 +214,8 @@ async function controlPage() {
   active.postMessage({ type: 'claim' })
   await Promise.race([controlled, sleep(5000)])
 }
+
+addEventListener('hashchange', () => { for (const frame of frames) for (const listener of frame.routes) listener() })
 
 function showAccount() {
   const status = accounts.status()

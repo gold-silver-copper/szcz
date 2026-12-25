@@ -4,6 +4,8 @@ A coding agent that lives in a web page and rewrites itself.
 
 Sign in and tell it what to become. It edits its own JavaScript, tests the result out of sight, and swaps itself for the new version while the chat goes on. No build step, no dependencies.
 
+It starts as a plain HTML document, close to what a browser shows with no CSS at all. Chats are links, tool calls are `<details>`, edits are `<del>` and `<ins>`, and the model answers in HTML. What it becomes is up to you.
+
 ## Start
 
 With a ChatGPT plan, and [Node.js](https://nodejs.org) 20 or later:
