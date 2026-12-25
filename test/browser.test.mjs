@@ -69,6 +69,10 @@ test('the agent rewrites itself and carries on in the new version', async () => 
   await agent().getByText('I am dark now.').waitFor()
   assert.equal(await agent().locator('body').evaluate(body => getComputedStyle(body).backgroundColor), 'rgb(1, 2, 3)')
   assert.equal(server.mock.requests.length, 3, 'a reload must not resume a finished chat')
+  server.mock.script = [{ text: 'No click needed.' }]
+  await page.keyboard.type('hello')
+  await page.keyboard.press('Enter')
+  await agent().getByText('No click needed.').waitFor()
 
   await page.locator('#history').click()
   await page.locator('.versions li', { hasText: 'Original' }).getByRole('button').click()

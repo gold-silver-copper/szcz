@@ -110,7 +110,8 @@ function show(frame) {
   for (const other of [...frames]) if (other !== frame) closeFrame(other)
   frame.el.className = ''
   statusLine.hidden = true
-  frame.el.contentWindow.focus()
+  // A frame cannot take the focus while it is hidden, so what the agent asked for at start was lost.
+  if (!document.querySelector('dialog')) frame.el.contentDocument.querySelector('textarea, input:not([type=hidden]), [contenteditable]')?.focus()
 }
 
 const seconds = ms => `${ms / 1000} seconds`
