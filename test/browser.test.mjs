@@ -133,7 +133,7 @@ test('an endless worker can be stopped', async () => {
   await connect()
   server.mock.script = [{ calls: [['js', { where: 'worker', code: 'while (true);' }]] }, { text: 'Still here.' }]
   await say('spin')
-  await agent().locator('details').waitFor()
+  await agent().locator('.steps').waitFor()
   await page.keyboard.press('Escape')
   await agent().locator('#stop').waitFor({ state: 'hidden' })
   await say('there?')
