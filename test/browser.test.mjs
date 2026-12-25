@@ -40,6 +40,7 @@ async function open(path = '/szcz/') {
 }
 
 async function connect() {
+  await page.getByRole('button', { name: 'Sign in' }).click()
   await page.getByText('Ollama, llama.cpp or another endpoint').click()
   await page.locator('#base').fill(`${server.origin}/mock/v1`)
   await page.getByRole('button', { name: 'Connect' }).click()
@@ -196,12 +197,15 @@ test('safe mode runs the original', async () => {
   await open()
   await open('/szcz/?safe')
   await page.getByText('Safe mode: running the original').waitFor()
-  await agent().getByText('it can rewrite itself').waitFor()
+  await agent().getByRole('heading', { name: 'This page can rewrite itself' }).waitFor()
 })
 
 test('a hosted page explains how to use a ChatGPT plan', async () => {
   await open()
+  assert.equal(await page.locator('dialog').count(), 0, 'nothing pops up on arrival')
+  await say('hello')
   await page.getByText('npx github:gold-silver-copper/szcz').waitFor()
+  assert.equal(await agent().locator('#input').inputValue(), 'hello')
   assert.equal(await page.getByRole('link', { name: 'Continue with ChatGPT' }).count(), 0)
 })
 
@@ -211,6 +215,7 @@ test('ChatGPT sign-in is one click on a local copy, and lasts', async () => {
   const app = await serveLocal({ port: 0, directory: await mkdtemp(join(tmpdir(), 'szcz-')), request: openai.request, authorize: `${server.origin}/authorize` })
   try {
     await page.goto(app.origin)
+    await page.getByRole('button', { name: 'Sign in' }).click()
     await page.getByRole('link', { name: 'Continue with ChatGPT' }).click()
     await page.getByRole('button', { name: 'Got it' }).click()
     await page.getByRole('button', { name: 'Using ChatGPT plan' }).waitFor()

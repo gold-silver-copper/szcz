@@ -5,7 +5,7 @@ const TAGS = new Set(('a abbr b blockquote br caption cite code col colgroup dd 
   'h1 h2 h3 h4 h5 h6 hr i img ins kbd li mark meter ol p pre progress q s samp small span strong sub summary sup table tbody ' +
   'td tfoot th thead time tr u ul var wbr svg g path rect circle ellipse line polyline polygon text tspan title').split(' '))
 const DROPPED = new Set('script style template iframe object embed noscript textarea select link meta base'.split(' '))
-const ATTRIBUTES = new Set(('alt colspan rowspan scope span start reversed value max min low high optimum open title datetime width height ' +
+const ATTRIBUTES = new Set(('alt border colspan rowspan scope span start reversed value max min low high optimum open title datetime width height ' +
   'viewbox d x y x1 y1 x2 y2 cx cy r rx ry dx dy points transform fill stroke stroke-width stroke-linecap stroke-linejoin ' +
   'font-size text-anchor opacity').split(' '))
 

@@ -236,7 +236,6 @@ async function start() {
   else await bootLive()
   if (accounts.event?.kind === 'new') welcome()
   else if (accounts.event?.kind === 'error') signInPanel(accounts, accounts.event.message)
-  else if (!accounts.status().signedIn && !document.querySelector('dialog')) signInPanel(accounts)
   followSite().catch(error => console.warn('No site update:', error))
 }
 

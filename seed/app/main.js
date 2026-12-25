@@ -36,7 +36,8 @@ async function openChat() {
 }
 
 async function save(saved) {
-  saved.title ||= saved.transcript.find(entry => entry.role === 'user')?.text.slice(0, 60) ?? 'Untitled'
+  if (!saved.transcript.length) return // a new chat is saved with its first message, which names it
+  saved.title ||= saved.transcript.find(entry => entry.role === 'user')?.text.slice(0, 60)
   await kernel.kv.set('chat:' + saved.id, saved)
   const index = await kernel.kv.get('chats') ?? []
   if (index[0]?.id !== saved.id) await kernel.kv.set('chats', [{ id: saved.id, title: saved.title }, ...index.filter(({ id }) => id !== saved.id)])
