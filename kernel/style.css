@@ -1,52 +1,10 @@
-:root {
-  color-scheme: light dark;
-  --ink: light-dark(#221d1a, #efe8e2);
-  --soft: light-dark(#6d625b, #a99d94);
-  --paper: light-dark(#fff, #1d1a18);
-  --line: light-dark(#ded5ce, #3b3531);
-  --bar: light-dark(#f3ede8, #161412);
-  --fox: light-dark(#b34413, #f08a55);
-  font: 15px/1.5 system-ui, sans-serif;
-}
-* { box-sizing: border-box; }
+/* The browser's own styles do the rest. */
+:root { color-scheme: light dark; }
 [hidden] { display: none !important; }
-body { margin: 0; height: 100dvh; display: grid; grid-template-rows: auto 1fr; background: var(--paper); color: var(--ink); }
-#bar { display: flex; align-items: center; gap: 10px; padding: 6px 12px; background: var(--bar); border-bottom: 1px solid var(--line); font-size: 13px; white-space: nowrap; }
-#bar strong { font-size: 15px; color: var(--fox); }
-#mode { color: var(--soft); overflow: hidden; text-overflow: ellipsis; }
-.gap { flex: 1; }
-#stage { position: relative; overflow: hidden; }
-#stage iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
-#stage iframe.waiting { visibility: hidden; }
-#status { padding: 24px; color: var(--soft); }
-a { color: var(--fox); }
-button, .button { font: inherit; color: var(--ink); background: var(--paper); border: 1px solid var(--line); border-radius: 7px; padding: 5px 11px; cursor: pointer; text-decoration: none; display: inline-block; text-align: center; }
-button:hover, .button:hover { border-color: var(--soft); }
-:focus-visible { outline: 2px solid var(--fox); outline-offset: 2px; }
-.chatgpt, .primary { background: var(--ink); color: var(--paper); border-color: var(--ink); padding: 10px 14px; font-weight: 600; }
-.quiet { border-color: transparent; background: none; color: var(--soft); }
-input { font: inherit; width: 100%; min-width: 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 7px; background: var(--paper); color: var(--ink); }
-dialog { width: min(480px, calc(100vw - 24px)); max-height: calc(100dvh - 32px); overflow: auto; padding: 18px 20px; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); color: var(--ink); }
-dialog::backdrop { background: rgb(20 14 10 / .45); }
-dialog[data-busy] { cursor: progress; opacity: .7; }
-dialog > header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
-h2 { font-size: 19px; margin: 0; }
-h3 { font-size: 15px; margin: 0 0 2px; }
-dialog p { margin: 4px 0 10px; }
-section { padding: 14px 0; border-top: 1px solid var(--line); }
-.row { display: flex; flex-wrap: wrap; gap: 8px; }
-form.row { flex-wrap: nowrap; }
-.row button { flex-shrink: 0; }
-.stack { display: grid; gap: 8px; }
-.step { padding: 12px; background: var(--bar); border-radius: 8px; }
-code { display: block; padding: 8px 10px; border-radius: 6px; background: var(--paper); border: 1px solid var(--line); font: 13px ui-monospace, monospace; user-select: all; overflow-wrap: anywhere; }
-details { margin-top: 10px; }
-summary { cursor: pointer; margin-bottom: 8px; }
-.error { color: light-dark(#a3180d, #ff9b8e); white-space: pre-wrap; overflow-wrap: anywhere; }
-.error:empty { display: none; }
-.fine, time { color: var(--soft); font-size: 13px; }
-.versions { list-style: none; padding: 0; margin: 0 0 14px; max-height: 45dvh; overflow: auto; }
-.versions li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 8px 2px; border-bottom: 1px solid var(--line); }
-.versions b { display: block; overflow-wrap: anywhere; }
-#toast { position: fixed; left: 50%; bottom: 96px; translate: -50%; max-width: calc(100vw - 32px); padding: 10px 14px; border-radius: 8px; background: var(--ink); color: var(--paper); }
-@media (max-width: 520px) { #usage { display: none; } }
+body { margin: 0; height: 100dvh; display: flex; flex-direction: column; }
+nav { padding: .5em 1em; }
+main { flex: 1; position: relative; }
+iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+iframe.waiting { visibility: hidden; }
+main p { padding: 0 1em; }
+dialog { max-width: 32em; overflow-wrap: anywhere; }

@@ -11,15 +11,14 @@
   <script type="module" src="./kernel/main.js"></script>
 </head>
 <body>
-  <header id="bar">
-    <strong>szcz</strong>
-    <span id="mode"></span>
-    <span class="gap"></span>
-    <a id="usage" href="https://chatgpt.com/settings/usage" target="_blank" rel="noopener" hidden>Manage usage</a>
-    <button id="account" type="button">Sign in</button>
+  <nav>
+    <a href="#"><b>szcz</b></a>
     <button id="history" type="button">Versions</button>
-  </header>
-  <main id="stage"><p id="status">Waking up…</p></main>
-  <div id="toast" role="status" hidden></div>
+    <button id="account" type="button">Sign in</button>
+    <a id="usage" href="https://chatgpt.com/settings/usage" target="_blank" rel="noopener" hidden>Manage usage</a>
+    <span id="mode"></span>
+    <output id="toast"></output>
+  </nav>
+  <main id="stage"><p id="status">Loading…</p></main>
 </body>
 </html>

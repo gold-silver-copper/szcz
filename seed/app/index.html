@@ -3,24 +3,34 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>szcz agent</title>
-  <link rel="stylesheet" href="./style.css">
-  <script type="module" src="./main.js"></script>
+  <title>szcz</title>
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="main.js"></script>
 </head>
 <body>
-  <nav>
-    <select id="chats" aria-label="Chat"></select>
-    <button id="new" type="button">New chat</button>
-  </nav>
+  <header id="intro">
+    <h1>This page can rewrite itself</h1>
+    <p>It is a coding agent made of plain HTML, CSS and JavaScript. Ask for a change and it edits its own files. It starts out this simple so that you can turn it into anything.</p>
+  </header>
+
   <main id="log"></main>
+
   <form id="composer">
-    <textarea id="input" rows="1" placeholder="Tell me what to become" aria-label="Message"></textarea>
-    <div class="row">
-      <select id="models" aria-label="Model" hidden></select>
-      <span class="gap"></span>
-      <button id="stop" type="button" hidden>Stop</button>
+    <p><progress id="working" aria-label="Working" hidden></progress></p>
+    <p><textarea id="input" rows="3" aria-label="Message" required></textarea></p>
+    <p>
       <button id="send">Send</button>
-    </div>
+      <button id="stop" type="button" hidden>Stop</button>
+      <label id="model" hidden>Model: <select id="models"></select></label>
+      <small id="usage"></small>
+    </p>
   </form>
+
+  <section id="home">
+    <h2>Try</h2>
+    <ul id="ideas"></ul>
+    <h2>Chats</h2>
+    <ul id="chats"></ul>
+  </section>
 </body>
 </html>

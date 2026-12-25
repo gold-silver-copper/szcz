@@ -56,7 +56,7 @@ export const tools = [
       const changed = await kernel.fs.changed()
       if (!changed.length) return 'Nothing has changed, so there is nothing to apply.'
       const problem = await kernel.check()
-      if (problem) return `Rejected. The running version is untouched. The test start said:\n${problem}`
+      if (problem) return { text: `Rejected. The running version is untouched. The test start said:\n${problem}`, error: true }
       return { text: `Passed the test start and went live. Changed: ${changed.join(', ')}`, after: () => kernel.commit(note) }
     },
   },
