@@ -82,6 +82,7 @@ function api(frame) {
       const work = await store.tree('work')
       if (!tested || !store.same(tested, work)) throw new Error('The files changed since they were tested. Call check again.')
       await store.publish(String(label || 'Untitled change').slice(0, 120), work)
+      navigator.storage?.persist?.() // Firefox asks the user, so not before there is something to keep
       leaveSafeMode()
       await bootLive()
     },
@@ -224,7 +225,6 @@ async function start() {
   if (new URLSearchParams(location.search).has('safe')) await bootSafe()
   else await bootLive()
   if (!accounts.status().signedIn && !document.querySelector('dialog')) signInPanel(accounts)
-  navigator.storage?.persist?.()
   followSite().catch(error => console.warn('No site update:', error))
 }
 
