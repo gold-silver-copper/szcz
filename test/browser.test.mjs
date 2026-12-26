@@ -244,7 +244,7 @@ test('slash commands, your own JavaScript and queued messages', async () => {
   server.mock.script = [{ slow: 700, text: '<p>First.</p>' }, { text: '<p>Second.</p>' }]
   await box.fill('one')
   await box.press('Enter')
-  await agent().locator('body[data-state=waiting]').waitFor()
+  while (!server.mock.requests.length) await page.waitForTimeout(20) // or both would go in one request
   await box.fill('two')
   await box.press('Enter')
   await agent().getByText('1 queued').waitFor()
