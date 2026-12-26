@@ -35,8 +35,8 @@ a:any-link { color: var(--blue); text-underline-offset: .2em; }
 #card { position: relative; padding: .9rem 1rem .6rem; background: var(--card); border: 1.5px solid var(--line); border-radius: 16px; box-shadow: 0 4px 24px light-dark(#4a2f1c17, #0006); cursor: text; transition: border-color .2s; }
 #card:focus-within { border-color: var(--fox); }
 #card::after { content: ""; position: absolute; inset: -2px; padding: 2.5px; border-radius: 17px; pointer-events: none; opacity: 0; transition: opacity .4s; background: conic-gradient(from var(--turn), #0000 50%, var(--fox) 85%, #0000); mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); }
-body[data-state]:not([data-state=""]) #card { border-color: var(--line); }
-body[data-state]:not([data-state=""]) #card::after { opacity: 1; animation: turn 3s linear infinite; }
+body[data-state] #card { border-color: var(--line); }
+body[data-state] #card::after { opacity: 1; animation: turn 3s linear infinite; }
 body[data-state=thinking] #card::after { animation-duration: 6s; }
 body:is([data-state=writing], [data-state=coding]) #card::after { animation-duration: 1.6s; }
 #input { display: block; width: 100%; max-height: 40dvh; resize: none; outline: 0; field-sizing: content; caret-color: var(--fox); }
@@ -51,6 +51,7 @@ option { background: var(--card); color: var(--text); }
 #send, #stop { flex: none; width: 2rem; height: 2rem; border-radius: 50%; font-weight: 700; line-height: 1; background: var(--fox); color: var(--card); transition: opacity .2s; }
 #stop { background: var(--text); font-size: .7rem; }
 #composer:invalid #send { opacity: .35; }
+body:not([data-state]) :is(#status, #stop), body[data-state] #composer:invalid #send { display: none; }
 
 /* --- what it is doing. Each state moves in its own way. */
 
@@ -74,15 +75,13 @@ body[data-state=thinking] #doing { color: #0000; background: linear-gradient(90d
 
 #log section { padding: 1.5rem 0; }
 #log section > * { margin: 0 0 .9rem; }
-#log h2 { position: relative; padding: .7rem 1rem .7rem 2.1rem; background: var(--tint); border-radius: 10px; font-size: 1rem; font-weight: 550; line-height: 1.6; white-space: pre-wrap; }
-#log h2::before { content: "❯"; position: absolute; left: .9rem; color: var(--fox); font-family: var(--mono); }
-#log h2.long { font-weight: inherit; }
+#log section > h2 { position: relative; padding: .7rem 1rem .7rem 2.1rem; background: var(--tint); border-radius: 10px; font-size: 1rem; font-weight: 550; line-height: 1.6; white-space: pre-wrap; }
+#log section > h2::before { content: "❯"; position: absolute; left: .9rem; color: var(--fox); font-family: var(--mono); }
+#log section > h2.long { font-weight: inherit; }
 .answer > :first-child { margin-top: 0; }
 .answer > :last-child { margin-bottom: 0; }
 .answer.live > :last-child::after { content: ""; display: inline-block; width: .55em; height: 1.1em; margin-left: .15em; vertical-align: text-bottom; background: var(--fox); animation: blink 1s steps(1) infinite; }
-.answer :is(h1, h2, h3, h4) { all: revert; font-size: 1.05rem; margin: 1.4rem 0 .4rem; }
-#log .answer h2 { all: revert; font-size: 1.05rem; margin: 1.4rem 0 .4rem; }
-#log .answer h2::before { content: none; }
+.answer :is(h1, h2, h3, h4) { font-size: 1.05rem; margin: 1.4rem 0 .4rem; }
 .answer table { border-collapse: collapse; border: 0; }
 .answer :is(th, td) { padding: .4rem 1.2rem .4rem 0; border: 0; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
 .answer :not(pre) > code { padding: .1em .35em; background: var(--tint); border-radius: 5px; }
@@ -96,8 +95,8 @@ body[data-state=thinking] #doing { color: #0000; background: linear-gradient(90d
 figure { margin: 0; }
 
 .thought { color: var(--grey); font-size: .88rem; }
-.summary { margin: .3rem 0 0; padding-left: .9rem; border-left: 2px solid var(--line); }
-.thought > p { margin: .3rem 0 0; padding-left: .9rem; border-left: 2px solid var(--line); white-space: pre-wrap; font-style: italic; }
+.thought > :not(summary) { margin: .3rem 0 0; padding-left: .9rem; border-left: 2px solid var(--line); }
+.thought > p { white-space: pre-wrap; font-style: italic; }
 
 /* --- steps: a line each, with a light for how it went */
 
@@ -111,7 +110,6 @@ figure { margin: 0; }
 .step[data-state=running] i { background: var(--fox); animation: wait .6s ease-in-out infinite alternate; }
 .step[data-state=done] i { background: var(--green); }
 .step[data-state=failed] i { background: var(--red); }
-.step b { font-weight: 600; }
 .step :is(b, time, .added, .removed) { flex: none; }
 .step time { margin-left: auto; color: var(--grey); }
 .added { color: var(--green); }

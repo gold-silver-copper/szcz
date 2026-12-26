@@ -2,13 +2,15 @@
 // changes before they go live, keeps versions, and holds the credentials.
 import * as store from './store.js'
 import { createAccounts } from './accounts.js'
-import { signInPanel, toast, versionsPanel, welcome } from './panels.js'
+import { focusAgent, signInPanel, toast, versionsPanel, welcome } from './panels.js'
 
 const PROBE_MS = 8000
 const LIVE_MS = 10000
 const stage = document.getElementById('stage')
 const statusLine = document.getElementById('status')
 const frames = new Set()
+/** Passes a change on to the agent's page, as an ordinary event. */
+const tell = name => { for (const { el } of frames) el.contentWindow.dispatchEvent(new Event(name)) }
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
 
 let accounts
@@ -43,20 +45,20 @@ function api(frame) {
     fs: {
       list: async () => [...(await store.tree('work')).keys()].sort(),
       async read(path) {
-        const content = (await store.tree('work')).get(store.normalise(path))
-        if (content === undefined) throw new Error(`No such file: ${path}`)
-        return content
+        const text = (await store.tree('work')).get(store.normalise(path))
+        if (text === undefined) throw new Error(`No such file: ${path}`)
+        return text
       },
-      async write(path, content) {
+      async write(path, text) {
         readOnly()
+        if (typeof text !== 'string') throw new Error('Files hold text. Put binary data in a data: URL.')
         const name = store.normalise(path)
-        const isBlob = Object.prototype.toString.call(content) === '[object Blob]'
-        await store.update('work', tree => { tree.set(name, isBlob ? content : String(content)) })
+        await store.updateWork(tree => { tree.set(name, text) })
       },
       async remove(path) {
         readOnly()
         const name = store.normalise(path)
-        if (!await store.update('work', tree => tree.delete(name))) throw new Error(`No such file: ${path}`)
+        if (!await store.updateWork(tree => tree.delete(name))) throw new Error(`No such file: ${path}`)
       },
       changed: async () => store.changes(await store.tree('live'), await store.tree('work')),
       async revert() { readOnly(); await store.replaceWork(await store.tree('live')) },
@@ -69,10 +71,8 @@ function api(frame) {
     llm: {
       status: accounts.status,
       models: accounts.models,
-      selectEffort: level => { readOnly(); accounts.selectEffort(level) },
-      selectModel: id => { readOnly(); accounts.selectModel(id) },
+      choose: part => { readOnly(); accounts.choose(part) },
       request: async (body, signal) => { readOnly(); return accounts.request(body, signal) },
-      onChange: listener => frame.listeners.add(listener),
     },
     /** The part of the page address after #, which names the open chat. */
     route: {
@@ -80,7 +80,6 @@ function api(frame) {
       push(id) { if (!probe) history.pushState(null, '', '#' + encodeURIComponent(id)) },
       href: id => `${location.pathname}${location.search}#${encodeURIComponent(id)}`,
       title(text) { if (!probe) document.title = text ? `${text} - szcz` : 'szcz' },
-      onChange: listener => frame.routes.add(listener),
     },
     versions: () => { readOnly(); return versionsPanel(panelActions) },
     signIn: () => { readOnly(); return signInPanel(accounts) },
@@ -90,10 +89,9 @@ function api(frame) {
     async commit(label) {
       readOnly()
       const work = await store.tree('work')
-      if (!tested || !store.same(tested, work)) throw new Error('The files changed since they were tested. Call check again.')
+      if (!tested || store.changes(tested, work).length) throw new Error('The files changed since they were tested. Call check again.')
       await store.publish(String(label || 'Untitled change').slice(0, 120), work)
-      leaveSafeMode()
-      await bootLive()
+      await boot()
     },
   }
 }
@@ -102,10 +100,10 @@ function openFrame(mode) {
   const el = document.createElement('iframe')
   el.title = mode === 'probe' ? 'Test start' : 'Agent'
   el.className = 'waiting'
-  const frame = { el, mode, errors: [], listeners: new Set(), routes: new Set() }
+  const frame = { el, mode, errors: [] }
   frame.ready = new Promise(resolve => { frame.markReady = resolve })
   frame.failed = new Promise(resolve => { frame.fail = resolve })
-  el.src = mode === 'safe' ? './seed/app/index.html' : `./vfs/${mode === 'probe' ? 'work' : 'live'}/app/index.html`
+  el.src = `./vfs/${mode === 'probe' ? 'work' : 'live'}/app/index.html`
   frames.add(frame)
   stage.append(el)
   return frame
@@ -121,10 +119,8 @@ function show(frame) {
   frame.el.className = ''
   statusLine.hidden = true
   // A frame cannot take the focus while it is hidden, so what the agent asked for at start was lost.
-  if (!document.querySelector('dialog')) frame.el.contentDocument.querySelector('textarea, input:not([type=hidden]), [contenteditable]')?.focus({ preventScroll: true })
+  if (!document.querySelector('dialog')) focusAgent()
 }
-
-const seconds = ms => `${ms / 1000} seconds`
 
 async function check() {
   tested = null
@@ -135,7 +131,7 @@ async function check() {
     const started = await Promise.race([frame.ready.then(() => true), frame.failed.then(() => sleep(300)), sleep(PROBE_MS)])
     if (started) await sleep(400)
     if (frame.errors.length) return frame.errors.join('\n')
-    if (!started) return `The page did not call kernel.ready() within ${seconds(PROBE_MS)}`
+    if (!started) return `The page did not call kernel.ready() within ${PROBE_MS / 1000} seconds`
     const inputs = [...frame.el.contentDocument.querySelectorAll('textarea, input, [contenteditable]')]
     const usable = inputs.some(input => { const box = input.getBoundingClientRect(); return !input.disabled && box.width > 20 && box.height > 5 })
     if (!usable) return 'There is no visible text box left, so nobody could talk to you any more'
@@ -144,38 +140,30 @@ async function check() {
   } finally { closeFrame(frame) }
 }
 
-async function bootLive() {
+async function boot() {
   const frame = openFrame('live')
   const started = await Promise.race([frame.ready.then(() => true), sleep(LIVE_MS)])
   if (started) return show(frame)
-  const reason = frame.errors.join('\n') || `it did not start within ${seconds(LIVE_MS)}`
+  const reason = frame.errors.join('\n') || `it did not start within ${LIVE_MS / 1000} seconds`
   closeFrame(frame)
   const step = await store.stepBack()
   if (!step) {
-    statusLine.hidden = false
-    statusLine.textContent = 'The agent did not start. Open Versions to restore or reset it.'
+    say('The agent did not start. Open Versions to restore or reset it.')
     return versionsPanel(panelActions, reason)
   }
   notice = `The version "${step.from}" failed to start and was rolled back to "${step.to}". The reason: ${reason}\nThe failed code is still in the work tree; fix it or call kernel.fs.revert().`
   toast(`“${step.from}” failed to start. Went back to “${step.to}”.`)
-  return bootLive()
+  return boot()
 }
 
-async function bootSafe() {
-  document.getElementById('mode').textContent = 'Safe mode: running the original'
-  const frame = openFrame('safe')
-  await frame.ready
-  show(frame)
-}
-
-function leaveSafeMode() {
-  document.getElementById('mode').textContent = ''
-  history.replaceState(null, '', location.pathname + location.hash)
+function say(text) {
+  statusLine.hidden = false
+  statusLine.textContent = text
 }
 
 async function latestSeed() {
   const load = async path => {
-    const response = await fetch(`./seed/${path}?${Date.now()}`, { cache: 'no-cache' }) // the CDN may hold an old copy
+    const response = await fetch(`./seed/${path}`)
     if (!response.ok) throw new Error(`Could not download ${path} (${response.status})`)
     return response
   }
@@ -184,8 +172,7 @@ async function latestSeed() {
 }
 
 const panelActions = {
-  latestSeed,
-  boot() { leaveSafeMode(); return bootLive() },
+  latestSeed, boot,
   async install(label, tree) {
     await store.replaceWork(tree)
     const problem = await check()
@@ -194,16 +181,16 @@ const panelActions = {
       throw new Error(`It did not pass the test start: ${problem}`)
     }
     await store.publish(label, tree)
-    await this.boot()
+    await boot()
   },
 }
 
 /** Site updates reach people who changed nothing; everyone else can reset to get them. */
 async function followSite() {
   const [old, live, work] = await Promise.all(['seed', 'live', 'work'].map(store.tree))
-  if (!store.same(old, live) || !store.same(old, work)) return
+  if (store.changes(old, live).length || store.changes(old, work).length) return
   const next = await latestSeed()
-  if (!store.same(old, next)) await store.plant('Site update', next)
+  if (store.changes(old, next).length) await store.plant('Site update', next)
 }
 
 async function controlPage() {
@@ -213,17 +200,17 @@ async function controlPage() {
   if (navigator.serviceWorker.controller) return
   // First visit, or a forced reload.
   const controlled = new Promise(resolve => navigator.serviceWorker.addEventListener('controllerchange', resolve, { once: true }))
-  active.postMessage({ type: 'claim' })
+  active.postMessage('claim')
   await Promise.race([controlled, sleep(5000)])
 }
 
-addEventListener('hashchange', () => { for (const frame of frames) for (const listener of frame.routes) listener() })
+addEventListener('hashchange', () => tell('hashchange'))
 
 function showAccount() {
-  const status = accounts.status()
-  document.getElementById('account').textContent = status.signedIn ? status.label : 'Sign in'
-  document.getElementById('usage').hidden = status.provider !== 'chatgpt'
-  for (const frame of frames) for (const listener of frame.listeners) try { listener() } catch (error) { console.error(error) }
+  const { signedIn, provider, label } = accounts.status()
+  document.getElementById('account').textContent = !signedIn ? 'Sign in' : provider === 'chatgpt' ? 'Using ChatGPT plan' : label
+  document.getElementById('usage').hidden = provider !== 'chatgpt'
+  tell('account')
 }
 
 async function start() {
@@ -235,11 +222,16 @@ async function start() {
   await accounts.finishOpenRouter().catch(error => toast(error.message))
   showAccount()
   if (!await store.tree('live')) await store.plant('Original', await latestSeed())
-  if (new URLSearchParams(location.search).has('safe')) await bootSafe()
-  else await bootLive()
+  // The way back in when a version freezes the page: it does not start until you pick one.
+  if (new URLSearchParams(location.search).has('safe')) {
+    history.replaceState(null, '', location.pathname + location.hash)
+    say('The agent is not running. Restore a version, or reload to start the current one.')
+    return versionsPanel(panelActions)
+  }
+  await boot()
   if (accounts.event?.kind === 'new') welcome()
   else if (accounts.event?.kind === 'error') signInPanel(accounts, accounts.event.message)
   followSite().catch(error => console.warn('No site update:', error))
 }
 
-start().catch(error => { statusLine.hidden = false; statusLine.textContent = error.message; console.error(error) })
+start().catch(error => { say(error.message); console.error(error) })

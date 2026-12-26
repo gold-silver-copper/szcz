@@ -1,13 +1,8 @@
 // Serves the agent's own source out of IndexedDB, so plain ES module imports
 // work on files the agent has just written. Never modified by the agent.
-const CACHE = 'szcz-kernel-2'
+const CACHE = 'szcz'
 const SCOPE = new URL(self.registration.scope).pathname
-const SHELL = ['./', 'kernel/main.js', 'kernel/store.js', 'kernel/accounts.js', 'kernel/siwc.js', 'kernel/panels.js', 'kernel/style.css', 'seed/manifest.json']
-const TYPES = {
-  html: 'text/html', js: 'text/javascript', mjs: 'text/javascript', css: 'text/css', json: 'application/json',
-  svg: 'image/svg+xml', md: 'text/markdown', txt: 'text/plain', wasm: 'application/wasm', png: 'image/png',
-  jpg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif', mp3: 'audio/mpeg', wav: 'audio/wav',
-}
+const TYPES = { html: 'text/html', js: 'text/javascript', css: 'text/css', json: 'application/json', svg: 'image/svg+xml' }
 // Injected into the agent's pages so the kernel hears about errors even when the page is broken.
 const REPORTER = `<script>(() => {
   const report = message => parent.szcz?.report(window, message)
@@ -15,23 +10,10 @@ const REPORTER = `<script>(() => {
   addEventListener('unhandledrejection', e => report('Unhandled rejection: ' + (e.reason?.stack || e.reason)))
 })()</script>`
 
-self.addEventListener('install', event => {
-  self.skipWaiting()
-  event.waitUntil((async () => {
-    const cache = await caches.open(CACHE)
-    const seed = await (await fetch(`seed/manifest.json?${Date.now()}`)).json()
-    await Promise.all([...SHELL, ...seed.map(path => 'seed/' + path)].map(async path => {
-      const response = await fetch(`${path}?${Date.now()}`)
-      if (!response.ok) throw new Error(`${path}: ${response.status}`)
-      await cache.put(new URL(path, location).href, response)
-    }))
-  })())
-})
-
-self.addEventListener('activate', event => event.waitUntil((async () => {
-  for (const name of await caches.keys()) if (name.startsWith('szcz-') && name !== CACHE) await caches.delete(name)
-  await self.clients.claim()
-})()))
+self.addEventListener('install', () => self.skipWaiting())
+self.addEventListener('activate', event => event.waitUntil(self.clients.claim()))
+// A forced reload leaves the page without its service worker until it asks.
+self.addEventListener('message', event => event.waitUntil(self.clients.claim()))
 
 self.addEventListener('fetch', event => {
   const url = new URL(event.request.url)
@@ -60,16 +42,11 @@ async function fromTree(path) {
   const slash = path.indexOf('/')
   const name = path.slice(slash + 1)
   const tree = await readTree(path.slice(0, slash))
-  let content = tree?.get(name)
-  if (content === undefined) return new Response('No such file: ' + name, { status: 404 })
+  let text = tree?.get(name)
+  if (text === undefined) return new Response('No such file: ' + name, { status: 404 })
   const extension = name.split('.').pop().toLowerCase()
-  if (extension === 'html' && typeof content === 'string') {
-    content = /<head[^>]*>/i.test(content) ? content.replace(/<head[^>]*>/i, head => head + REPORTER) : REPORTER + content
-  }
-  const type = TYPES[extension] ?? (content.type || 'application/octet-stream')
-  return new Response(content, {
-    headers: { 'content-type': /^(text|application\/json)/.test(type) ? type + '; charset=utf-8' : type, 'cache-control': 'no-store' },
-  })
+  if (extension === 'html') text = /<head[^>]*>/i.test(text) ? text.replace(/<head[^>]*>/i, head => head + REPORTER) : REPORTER + text
+  return new Response(text, { headers: { 'content-type': `${TYPES[extension] ?? 'text/plain'}; charset=utf-8`, 'cache-control': 'no-store' } })
 }
 
 function readTree(name) {
@@ -85,5 +62,3 @@ function readTree(name) {
     }
   })
 }
-
-self.addEventListener('message', event => { if (event.data?.type === 'claim') event.waitUntil(self.clients.claim()) })

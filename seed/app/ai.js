@@ -8,46 +8,38 @@
 
 const NAMESPACE = 'szcz'
 
+/** The JSON of every `data:` line. No provider spreads one over several lines. */
 export async function* sse(body) {
   const reader = body.getReader()
   const decoder = new TextDecoder()
   let buffer = ''
-  let data = []
   try {
     while (true) {
       const { done, value } = await reader.read()
-      buffer += done ? decoder.decode() + '\n\n' : decoder.decode(value, { stream: true })
-      let end
-      while ((end = buffer.indexOf('\n')) >= 0) {
-        const line = buffer.slice(0, end).replace(/\r$/, '')
-        buffer = buffer.slice(end + 1)
-        if (line.startsWith('data:')) data.push(line.slice(5).trimStart())
-        else if (!line && data.length) {
-          const text = data.join('\n')
-          data = []
-          if (text === '[DONE]') return
-          yield JSON.parse(text)
-        }
+      buffer += done ? '\n' : decoder.decode(value, { stream: true })
+      const lines = buffer.split('\n')
+      buffer = lines.pop()
+      for (const line of lines) {
+        const data = line.startsWith('data:') ? line.slice(5).trim() : ''
+        if (data === '[DONE]') return
+        if (data) yield JSON.parse(data)
       }
       if (done) return
     }
   } finally { reader.cancel().catch(() => {}) }
 }
 
-export class ModelError extends Error {
-  constructor(message, code) { super(message); this.name = 'ModelError'; this.code = code }
-}
+const failure = (error, message = 'The model failed') => Object.assign(new Error(error?.message ?? message), { code: error?.code ?? error?.type })
+const cutOff = () => failure(null, 'The reply was cut off before it finished. Ask for it in smaller steps.')
 
-const failure = (error, fallback) => new ModelError(error?.message ?? (typeof error === 'string' ? error : fallback), error?.code ?? error?.type)
-
-/** Every provider wraps its errors in its own way. */
-const reason = body => { const { error, detail, message, code } = [body].flat()[0] ?? {}; return error ?? (detail || message ? { message: typeof (detail ?? message) === 'string' ? detail ?? message : JSON.stringify(detail ?? message), code } : undefined) }
+/** The arguments of a tool call, or nothing if they are not whole. */
+export const parseArgs = args => { try { return JSON.parse(args || '{}') } catch { return {} } }
 
 /** Yields `{ thinking }`, `{ text }` and `{ code }` (a piece of a tool call) as they come, then `{ message }` once, when the reply is complete. */
 export async function* stream({ llm, model, effort, system, tools, transcript, signal, onWait }) {
   const { wire, provider, id } = llm.status()
   const from = `${id}:${model}`
-  const { build, read } = WIRES[wire]
+  const { build, read } = { responses, chat, messages }[wire]
   const response = await send(llm, build({ model, effort, system, tools, transcript, from, provider }), signal, onWait)
   const message = { role: 'assistant', text: '', calls: [], raw: { from, items: [] } }
   for await (const part of read(sse(response.body), message)) { message.text += part.text ?? ''; yield part }
@@ -55,33 +47,28 @@ export async function* stream({ llm, model, effort, system, tools, transcript, s
 }
 
 /** How many seconds a busy provider asks us to wait, if it says so and it is worth it. */
-function pause(status, message) {
+function pause({ status, message }) {
   const [, minutes = 0, seconds] = /(?:try again|retry) (?:in|after) (?:(\d+)m)?([\d.]+) ?s/i.exec(message) ?? []
   const wait = Math.ceil(minutes * 60 + Number(seconds)) + 1
-  return status === 429 && wait <= 90 ? wait : null
+  return status === 429 && wait <= 90 ? wait : 0
 }
 
 async function send(llm, body, signal, onWait) {
   for (let attempt = 0; ; attempt++) {
-    const response = await llm.request(body, signal)
-    if (response.ok) return response
-    const text = await response.text()
-    let parsed
-    try { parsed = JSON.parse(text) } catch {}
-    const error = failure(reason(parsed), `The model request failed (${response.status}). ${text.slice(0, 300)}`)
-    const asked = pause(response.status, error.message)
-    if (attempt === 2 || (!asked && ![500, 502, 503, 529].includes(response.status))) throw error
-    for (let left = asked ?? 2 ** attempt; left > 0; left--) {
-      onWait?.(left)
-      await new Promise(resolve => setTimeout(resolve, 1000))
-      signal?.throwIfAborted()
+    try { return await llm.request(body, signal) } catch (error) {
+      const wait = pause(error) || ([500, 502, 503, 529].includes(error.status) ? 2 ** attempt : 0)
+      if (attempt === 2 || !wait) throw error
+      for (let left = wait; left > 0; left--) {
+        onWait?.(left)
+        await new Promise(resolve => setTimeout(resolve, 1000))
+        signal?.throwIfAborted()
+      }
     }
   }
 }
 
 const replay = (entry, from) => entry.raw?.from === from && entry.raw.items.length ? entry.raw.items : null
 const tokens = (all, output, cached) => ({ input: (all ?? 0) - (cached ?? 0), output: output ?? 0, cached: cached ?? 0 })
-const cutOff = () => new ModelError('The reply was cut off before it finished. Ask for it in smaller steps.', 'cut_off')
 
 const responses = {
   build({ model, effort, system, tools, transcript, from, provider }) {
@@ -116,10 +103,9 @@ const responses = {
         const used = event.response?.usage
         if (used) message.usage = tokens(used.input_tokens, used.output_tokens, used.input_tokens_details?.cached_tokens)
         return
-      }
-      else if (event.type === 'response.incomplete') throw cutOff()
-      else if (event.type === 'response.failed') throw failure(event.response?.error, 'The model failed')
-      else if (event.type === 'error') throw failure(event.error ?? event, 'The model failed')
+      } else if (event.type === 'response.incomplete') throw cutOff()
+      else if (event.type === 'response.failed') throw failure(event.response?.error)
+      else if (event.type === 'error') throw failure(event.error ?? event)
     }
     throw cutOff()
   },
@@ -150,14 +136,13 @@ const chat = {
     let text = ''
     let thoughts = ''
     for await (const event of events) {
-      if (event.error) throw failure(event.error, 'The model failed')
+      if (event.error) throw failure(event.error)
       if (event.usage) message.usage = tokens(event.usage.prompt_tokens, event.usage.completion_tokens, event.usage.prompt_tokens_details?.cached_tokens)
       const choice = event.choices?.[0]
       if (!choice) continue
       const delta = choice.delta ?? {}
       // Mistral sends thinking as a list of parts in place of the text.
-      const parts = Array.isArray(delta.content) ? delta.content : [{ text: delta.content }]
-      for (const part of parts) {
+      for (const part of Array.isArray(delta.content) ? delta.content : [{ text: delta.content }]) {
         if (part.thinking) yield { thinking: [part.thinking].flat().map(piece => piece.text ?? piece).join('') }
         else if (part.text) { text += part.text; yield { text: part.text } }
       }
@@ -181,7 +166,7 @@ const chat = {
       }
       finish = choice.finish_reason ?? finish
     }
-    if (!finish || (finish === 'length')) throw cutOff()
+    if (!finish || finish === 'length') throw cutOff()
     const wires = calls.map(call => call.wire)
     for (const wire of wires) wire.id ||= crypto.randomUUID()
     message.calls = wires.map(wire => ({ id: wire.id, name: wire.function.name, args: wire.function.arguments }))
@@ -228,7 +213,7 @@ const messages = {
     let stop = null
     let ended = false
     for await (const event of events) {
-      if (event.type === 'error') throw failure(event.error, 'The model failed')
+      if (event.type === 'error') throw failure(event.error)
       const used = event.message?.usage ?? event.usage
       if (used) message.usage = { ...message.usage, ...used.input_tokens != null && { input: used.input_tokens + (used.cache_creation_input_tokens ?? 0), cached: used.cache_read_input_tokens ?? 0 }, output: used.output_tokens ?? 0 }
       if (event.type === 'content_block_start') {
@@ -256,7 +241,3 @@ const messages = {
     message.raw.items = blocks.filter(block => block.type !== 'text' || block.text)
   },
 }
-
-const parseArgs = args => { try { return JSON.parse(args || '{}') } catch { return {} } }
-
-const WIRES = { responses, chat, messages }

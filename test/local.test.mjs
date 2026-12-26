@@ -24,7 +24,7 @@ test('signing in, answering, and staying signed in after a restart', async () =>
   assert.equal(back.headers.get('location'), '/')
   assert.equal(openai.seen.authorize.get('redirect_uri'), `${app.origin}/auth/callback`)
   const first = await status()
-  assert.deepEqual(first, { signedIn: true, id: 'oaiapp_test', email: 'fox@example.com', event: { kind: 'new' }, accounts: [{ id: 'oaiapp_test', email: 'fox@example.com' }] })
+  assert.deepEqual(first, { signedIn: true, id: 'oaiapp_test', event: { kind: 'new' }, accounts: [{ id: 'oaiapp_test', email: 'fox@example.com' }] })
   assert.equal((await status()).event, null)
   assert.equal((await stat(join(directory, 'chatgpt.json'))).mode & 0o777, 0o600)
 

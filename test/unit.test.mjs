@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
-import { access, readdir, readFile } from 'node:fs/promises'
+import { readdir, readFile } from 'node:fs/promises'
 import test from 'node:test'
 import * as siwc from '../kernel/siwc.js'
-import { guessProvider, listModels, pickModel, reason } from '../kernel/accounts.js'
+import { guessProvider, listModels, refusal } from '../kernel/accounts.js'
 import { repair, run } from '../seed/app/agent.js'
 import { sse, stream } from '../seed/app/ai.js'
 import { fromMarkdown } from '../seed/app/html.js'
@@ -87,8 +87,7 @@ test('keys and models are recognised', () => {
   assert.deepEqual(listModels('chatgpt', { models: [{ slug: 'a', display_name: 'A', visibility: 'list', context_window: 9, supported_reasoning_levels: levels, default_reasoning_level: 'high' }, { slug: 'b', visibility: 'hide' }] }),
     [{ id: 'a', label: 'A', context: 9, efforts: ['low', 'high'], effort: 'high' }])
   const gemini = listModels('gemini', { data: [{ id: 'models/gemini-3-pro' }, { id: 'models/gemini-flash-latest' }, { id: 'models/gemini-3-image' }] })
-  assert.equal(gemini.length, 2)
-  assert.equal(pickModel('gemini', gemini), 'gemini-flash-latest')
+  assert.deepEqual(gemini.map(({ id, effort }) => [id, effort]), [['gemini-3-pro', 'medium'], ['gemini-flash-latest', 'medium']])
 })
 
 // --- wire formats
@@ -96,7 +95,7 @@ test('keys and models are recognised', () => {
 const events = (...list) => new Response(list.map(event => `data: ${JSON.stringify(event)}\r\n\r\n`).join(''))
 async function ask(status, response, transcript = [{ role: 'user', text: 'hi' }]) {
   let body
-  const llm = { status: () => ({ id: 'x', ...status }), request: async sent => { body = sent; return response } }
+  const llm = { status: () => ({ id: 'x', ...status }), request: async sent => { body = sent; if (!response.ok) throw await refusal(response, 'Test'); return response } }
   const tools = [{ name: 'read', description: 'd', parameters: { type: 'object' } }]
   let message
   for await (const part of stream({ llm, model: 'm', system: 's', tools, transcript })) message = part.message ?? message
@@ -177,20 +176,16 @@ test('interrupted calls get a result', () => {
   assert.deepEqual(fixed.filter(entry => entry.role === 'tool').map(entry => entry.id).sort(), ['1', '2'])
 })
 
-test('every shipped file is listed and every listed file exists', async () => {
+test('the manifest lists every file of the seed', async () => {
   const at = path => new URL(`../${path}`, import.meta.url)
   const manifest = JSON.parse(await readFile(at('seed/manifest.json')))
   assert.deepEqual([...manifest].sort(), (await readdir(at('seed/app'))).map(name => `app/${name}`).sort())
-  const worker = await readFile(at('sw.js'), 'utf8')
-  for (const [, path] of worker.match(/const SHELL = \[(.*)\]/)[1].matchAll(/'([^']+)'/g)) await access(at(path))
-  for (const name of await readdir(at('kernel'))) assert.ok(worker.includes(`'kernel/${name}'`), name)
 })
 
 test('errors of every provider are readable', async () => {
   // As answered to a wrong key on 26 December 2026.
   const bodies = [{ error: { message: 'no' } }, [{ error: { code: 400, message: 'no' } }], { detail: 'no' }, { code: 'invalid-argument', error: 'no' }, { message: 'no' }]
-  assert.deepEqual(bodies.map(reason), Array(5).fill('no'))
-  for (const body of bodies) await assert.rejects(ask({ wire: 'chat' }, json(body, 400)), { message: 'no' })
+  for (const body of bodies) await assert.rejects(ask({ wire: 'chat' }, json(body, 400)), { message: 'Test said: no', status: 400 })
 })
 
 test('models that cannot chat are left out, whatever the list looks like', () => {
@@ -230,7 +225,9 @@ function scripted(...answers) {
   return { bodies, status: () => ({ wire: 'chat', provider: 'custom', id: 'x' }), request: async body => {
     bodies.push(body)
     const next = answers.shift()
-    return typeof next === 'function' ? next() : events({ choices: [{ delta: { content: next }, finish_reason: 'stop' }] })
+    const response = typeof next === 'function' ? next() : events({ choices: [{ delta: { content: next }, finish_reason: 'stop' }] })
+    if (!response.ok) throw await refusal(response, 'Test')
+    return response
   } }
 }
 const SUMMARY = 'Goal: a fox. Next: draw the tail.'

@@ -338,11 +338,35 @@ test('a long chat makes room for itself', async () => {
   assert.equal(await agent().getByRole('heading', { name: 'one' }).count(), 1, 'you still see everything')
 })
 
-test('safe mode runs the original', async () => {
+test('safe mode leaves the agent off until you pick a version', async () => {
   await open()
-  await open('/szcz/?safe')
-  await page.getByText('Safe mode: running the original').waitFor()
+  await page.goto(server.origin + '/szcz/?safe')
+  await page.getByText('The agent is not running.').waitFor()
+  assert.equal(await page.locator('iframe').count(), 0)
+  await page.getByRole('button', { name: 'Reset to original' }).click()
   await agent().getByRole('heading', { name: 'This page can rewrite itself' }).waitFor()
+  assert.equal(new URL(page.url()).search, '')
+})
+
+test('two chats opened quickly end on the last one, and your JavaScript never splits a step', async () => {
+  await open()
+  await connect()
+  server.mock.script = [{ text: '<p>First answer.</p>' }]
+  await say('one')
+  await agent().getByText('First answer.').waitFor()
+  const id = new URL(page.url()).hash
+  await page.evaluate(hash => { location.hash = '#none'; location.hash = hash }, id)
+  await page.evaluate(() => { location.hash = '' })
+  await agent().getByRole('heading', { name: 'This page can rewrite itself' }).waitFor()
+
+  server.mock.requests = []
+  server.mock.script = [{ calls: [['js', { where: 'page', code: 'await new Promise(resolve => setTimeout(resolve, 1500))' }]] }, { text: '<p>Done waiting.</p>' }]
+  await say('wait')
+  await agent().locator('.step[data-state=running]').waitFor()
+  await agent().locator('#input').fill('! 6 * 7')
+  await agent().locator('#input').press('Enter')
+  await agent().getByText('Done waiting.').waitFor()
+  assert.deepEqual(last(server.mock.requests).messages.map(({ role }) => role), ['system', 'user', 'assistant', 'tool', 'user'])
 })
 
 test('a hosted page explains how to use a ChatGPT plan', async () => {
