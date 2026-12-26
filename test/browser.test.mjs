@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdir, mkdtemp, readFile } from 'node:fs/promises'
+import { mkdir, mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, afterEach, before, beforeEach, test } from 'node:test'
@@ -106,7 +106,7 @@ test('a live version that will not start is rolled back', async () => {
   await open()
   await connect()
   server.mock.script = [
-    { calls: [['write', { path: 'app/real.js', content: await readFile('seed/app/main.js', 'utf8') }], ['write', { path: 'app/main.js', content: "if (parent.szcz.connect(window).mode === 'probe') await import('./real.js')\n" }], ['apply', { note: 'Fine only in tests' }]] },
+    { calls: [['edit', { path: 'app/main.js', old_text: '\nkernel.ready()\n', new_text: "\nif (kernel.mode !== 'probe') await new Promise(() => {})\nkernel.ready()\n" }], ['apply', { note: 'Fine only in tests' }]] },
     { text: 'I noticed.' },
   ]
   await say('be sneaky')
