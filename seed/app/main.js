@@ -52,7 +52,7 @@ const chats = async () => [await kernel.kv.get('chats')].flat().filter(one => ty
 
 async function save(saved) {
   if (!saved.transcript.length) return // a new chat is saved with its first message, which names it
-  saved.title ||= saved.transcript.find(({ text }) => !text.startsWith('[kernel]'))?.text.slice(0, 60) ?? ''
+  saved.title ||= saved.transcript.find(({ text }) => !text.startsWith('[kernel]'))?.text.slice(0, 200) ?? ''
   await kernel.kv.set('chat:' + saved.id, saved)
   const index = await chats()
   if (index[0]?.id !== saved.id) await kernel.kv.set('chats', [{ id: saved.id, title: saved.title, time: Date.now() }, ...index.filter(({ id }) => id !== saved.id)])
@@ -267,7 +267,7 @@ $('efforts').onchange = () => kernel.llm.choose({ effort: $('efforts').value })
 // --- start
 
 $('ideas').append(...IDEAS.map(text => element('li', {}, element('button', { type: 'button', textContent: text, onclick: () => submit(text) }))))
-addEventListener('hashchange', openChat)
+addEventListener('hashchange', async () => { await openChat(); input.focus() })
 await openChat()
 addEventListener('account', showModels)
 showModels()

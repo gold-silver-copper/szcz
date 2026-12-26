@@ -148,7 +148,7 @@ figure { margin: 0; }
 #earlier { margin: 3.5rem 0; }
 #earlier h2 { margin: 0 0 .3rem; font-size: .8rem; font-weight: 500; color: var(--grey); }
 #earlier li { display: flex; justify-content: space-between; gap: 1rem; padding: .4rem 0; border-top: 1px solid var(--line); }
-#earlier a:any-link { color: inherit; text-decoration: none; }
+#earlier a:any-link { color: inherit; text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #earlier a:hover { color: var(--fox); }
 #earlier time { flex: none; font-size: .85rem; color: var(--grey); }
 
