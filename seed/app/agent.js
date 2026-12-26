@@ -85,6 +85,7 @@ async function runTool(tools, { name, args }, context) {
     return typeof result === 'string' ? { text: result } : result
   } catch (error) {
     if (context.signal?.aborted) throw context.signal.reason
-    return { text: `Error: ${error?.stack || error}`, error: true }
+    // Your own code's errors need the place; for the other tools it is noise.
+    return { text: name === 'js' ? String(error?.stack || error) : `Error: ${error?.message ?? error}`, error: true }
   }
 }

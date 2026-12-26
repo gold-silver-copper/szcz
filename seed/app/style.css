@@ -25,7 +25,7 @@ button, select, summary { cursor: pointer; }
 :focus-visible { outline: 2px solid var(--fox); outline-offset: 2px; border-radius: 4px; }
 code, pre { font: .84rem/1.6 var(--mono); }
 pre { margin: 0; white-space: pre-wrap; }
-a { color: var(--blue); text-underline-offset: .2em; }
+a:any-link { color: var(--blue); text-underline-offset: .2em; }
 
 /* --- the input: the one raised thing on the page. Its edge is the activity light. */
 
@@ -139,6 +139,7 @@ figure { margin: 0; }
 
 #intro { margin: 24vh 0 1.2rem; text-align: center; font-size: 1.9rem; font-weight: 600; letter-spacing: -.02em; line-height: 1.2; }
 .home #composer { position: relative; margin: 0; background: none; }
+.home #menu { bottom: auto; top: calc(100% - .8rem); }
 .home #input { min-height: 3.2rem; }
 #home ul { margin: 0; padding: 0; list-style: none; }
 #ideas { display: flex; flex-wrap: wrap; justify-content: center; gap: .5rem; }
@@ -147,7 +148,7 @@ figure { margin: 0; }
 #earlier { margin: 3.5rem 0; }
 #earlier h2 { margin: 0 0 .3rem; font-size: .8rem; font-weight: 500; color: var(--grey); }
 #earlier li { display: flex; justify-content: space-between; gap: 1rem; padding: .4rem 0; border-top: 1px solid var(--line); }
-#earlier a { color: inherit; text-decoration: none; }
+#earlier a:any-link { color: inherit; text-decoration: none; }
 #earlier a:hover { color: var(--fox); }
 #earlier time { flex: none; font-size: .85rem; color: var(--grey); }
 

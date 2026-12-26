@@ -8,7 +8,9 @@ export const element = (tag, props = {}, ...children) => {
   return node
 }
 const span = (className, textContent) => element('span', { className, textContent })
-const code = (text, language, tag = 'code') => { const node = element(tag, { textContent: text }); highlight(node, language); return node }
+// Firefox drops ranges made before their text is in the page, so colouring waits until it is.
+let uncoloured = []
+const code = (text, language, tag = 'code') => { const node = element(tag, { textContent: text }); uncoloured.push([node, language]); return node }
 export const seconds = ms => ms < 10000 ? `${(ms / 1000).toFixed(1)}s` : `${Math.round(ms / 1000)}s`
 const parse = args => { try { return JSON.parse(args || '{}') } catch { return {} } }
 
@@ -64,36 +66,42 @@ export function createView(log) {
     return node
   }
 
-  const view = {
+  function draw(entry) {
+    if (entry.role === 'user') {
+      turn = live = thought = null
+      const [first, ...rest] = entry.text.split('\n')
+      const ran = first.startsWith('! ')
+      add(element('h2', { className: ran || entry.text.length > 200 ? 'long' : '', textContent: ran ? first : entry.text }))
+      if (ran) add(element('pre', { className: 'output', textContent: rest.join('\n').trim() }))
+    } else if (entry.role === 'assistant') {
+      live?.node.remove()
+      if (entry.thought) {
+        const node = thought ?? add(element('details', { className: 'thought' }, element('summary'), element('p')))
+        node.open = false
+        node.firstChild.textContent = `Thought for ${seconds(entry.thought.ms)}`
+        node.lastChild.textContent = entry.thought.text
+      }
+      live = thought = null
+      if (entry.text) add(answer(entry.text))
+      entry.calls.forEach(call => add(step(call)))
+    } else {
+      const node = steps.get(entry.id)
+      if (!node) return
+      node.dataset.state = entry.error ? 'failed' : 'done'
+      if (entry.ms > 99) node.firstChild.append(element('time', { textContent: seconds(entry.ms) }))
+      node.append(element('pre', { className: 'output', textContent: entry.text }))
+      if (entry.error) node.open = true
+    }
+  }
+
+  return {
     clear() { log.replaceChildren(); steps.clear(); clearHighlights(); turn = live = thought = null },
     add,
 
     entry(entry) {
-      if (entry.role === 'user') {
-        turn = live = thought = null
-        const [first, ...rest] = entry.text.split('\n')
-        const ran = first.startsWith('! ')
-        add(element('h2', { className: ran || entry.text.length > 200 ? 'long' : '', textContent: ran ? first : entry.text }))
-        if (ran) add(element('pre', { className: 'output', textContent: rest.join('\n').trim() }))
-      } else if (entry.role === 'assistant') {
-        live?.node.remove()
-        if (entry.thought) {
-          const node = thought ?? add(element('details', { className: 'thought' }, element('summary'), element('p')))
-          node.open = false
-          node.firstChild.textContent = `Thought for ${seconds(entry.thought.ms)}`
-          node.lastChild.textContent = entry.thought.text
-        }
-        live = thought = null
-        if (entry.text) add(answer(entry.text))
-        entry.calls.forEach(call => add(step(call)))
-      } else {
-        const node = steps.get(entry.id)
-        if (!node) return
-        node.dataset.state = entry.error ? 'failed' : 'done'
-        if (entry.ms > 99) node.firstChild.append(element('time', { textContent: seconds(entry.ms) }))
-        node.append(element('pre', { className: 'output', textContent: entry.text }))
-        if (entry.error) node.open = true
-      }
+      draw(entry)
+      for (const [node, language] of uncoloured) highlight(node, language)
+      uncoloured = []
     },
 
     running(id) { const node = steps.get(id); if (node) node.dataset.state = 'running' },
@@ -112,5 +120,4 @@ export function createView(log) {
       requestAnimationFrame(() => { current.drawn = true; follow(() => current.node.replaceChildren(html(current.text))) })
     },
   }
-  return view
 }
