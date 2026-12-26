@@ -1,13 +1,13 @@
 /* Matches seed/app/style.css, but stands on its own: the agent can break that one. */
 :root {
-  color-scheme: light dark;
-  --page: light-dark(#fcfbfa, #161413);
-  --card: light-dark(#fff, #221f1d);
-  --line: light-dark(#e0dad4, #3a3531);
-  --text: light-dark(#231f1c, #ece7e2);
-  --grey: light-dark(#6d655e, #a39a92);
-  --fox: light-dark(#c04a16, #f28b4b);
-  font: 16px/1.6 system-ui, sans-serif;
+  color-scheme: dark;
+  --page: #030909;
+  --card: #061211;
+  --line: #21483e;
+  --text: #d4f7e9;
+  --grey: #92bbae;
+  --fox: #56ffb0;
+  font: 15px/1.6 ui-monospace, "DejaVu Sans Mono", Menlo, Consolas, monospace;
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
@@ -22,8 +22,8 @@ main { flex: 1; position: relative; }
 iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
 iframe.waiting { visibility: hidden; }
 main p { padding: 0 1rem; color: var(--grey); }
-:focus-visible { outline: 2px solid var(--fox); outline-offset: 2px; border-radius: 4px; }
-dialog { width: min(34rem, 100vw - 2rem); max-height: 90dvh; padding: 1.5rem 1.8rem; background: var(--card); color: var(--text); border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 12px 50px #0004; overflow-wrap: anywhere; }
+:focus-visible { outline: 2px solid var(--fox); outline-offset: 2px; }
+dialog { width: min(34rem, 100vw - 2rem); max-height: 90dvh; padding: 1.5rem 1.8rem; background: var(--card); color: var(--text); border: 1px solid var(--line); box-shadow: 0 12px 50px #0004; overflow-wrap: anywhere; }
 dialog::backdrop { background: #0006; }
 dialog h2 { font-size: 1.2rem; margin: 0 0 .5rem; }
 dialog h3 { font-size: 1rem; margin: 1.4rem 0 .2rem; }
@@ -32,13 +32,13 @@ dialog ol { padding-left: 1.4rem; }
 dialog li { padding: .25rem 0; }
 dialog time { color: var(--grey); font-size: .85rem; }
 dialog a { color: var(--fox); text-underline-offset: .2em; }
-dialog pre { padding: .7rem .9rem; border-radius: 8px; background: var(--page); font: .85rem ui-monospace, Menlo, Consolas, monospace; user-select: all; white-space: pre-wrap; }
+dialog pre { padding: .7rem .9rem; background: var(--page); font: .85rem ui-monospace, Menlo, Consolas, monospace; user-select: all; white-space: pre-wrap; }
 dialog ul { list-style: none; margin: 0; padding: 0; }
 dialog ul b { display: inline-block; min-width: 9rem; }
 /* Dots without a password field, which browsers would offer to save as a login. */
 .secret { -webkit-text-security: disc; }
 dialog .secret { width: min(15rem, 60vw); }
-dialog button, dialog input, dialog select { font: inherit; font-size: .9rem; color: inherit; padding: .35rem .8rem; border: 1px solid var(--line); border-radius: 8px; background: var(--page); }
+dialog button, dialog input, dialog select { font: inherit; font-size: .9rem; color: inherit; padding: .35rem .8rem; border: 1px solid var(--line); background: var(--page); }
 dialog button { cursor: pointer; }
 dialog button:hover { border-color: var(--fox); }
-[role=alert] { color: light-dark(#b3261e, #ff8f84); }
+[role=alert] { color: #ff9589; }

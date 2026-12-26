@@ -8,7 +8,9 @@
   <script type="module" src="main.js"></script>
 </head>
 <body>
-  <h1 id="intro">This page can rewrite itself</h1>
+  <div id="field" aria-hidden="true"></div>
+  <header><span><b>▰▰▰</b> SZCZ.SYS</span><span><b>● ONLINE</b> <time id="time"></time></span></header>
+  <h1 id="intro" aria-label="SZCZ — self-modifying coding agent"><pre id="logo" aria-hidden="true"></pre><span>SELF-MODIFYING CODING AGENT</span></h1>
 
   <main id="log"></main>
 
@@ -16,20 +18,23 @@
     <p id="status" role="status"><i></i> <span id="doing"></span> <small id="clock"></small></p>
     <ul id="menu" role="listbox" aria-label="Commands" hidden></ul>
     <div id="card">
-      <textarea id="input" rows="1" aria-label="Message" placeholder="What should it become?" required autofocus></textarea>
+      <textarea id="input" rows="1" aria-label="Message" placeholder="What should we build?" required autofocus></textarea>
       <div id="tools">
         <select id="models" aria-label="Model" hidden></select>
         <select id="efforts" aria-label="Effort" title="How hard it thinks" hidden></select>
         <meter id="context" min="0" max="1" high=".8" optimum="0" hidden></meter>
         <small>/ for commands</small>
         <button id="stop" type="button" aria-label="Stop" title="Stop (Escape)">■</button>
-        <button id="send" aria-label="Send" title="Send (Enter)">↑</button>
+        <button id="send" aria-label="Send" title="Send (Enter)"><span>SEND </span>↵</button>
       </div>
     </div>
   </form>
 
   <nav id="home">
-    <ul id="ideas"></ul>
+    <label id="memory">
+      <b>Memory</b> <span>I read this before every answer. We can both write here.</span>
+      <textarea id="notes" rows="3" spellcheck="false" placeholder="Nothing yet. For example: who you are, how you like things, what we are building."></textarea>
+    </label>
     <section id="earlier">
       <h2>Earlier</h2>
       <ul id="chats"></ul>

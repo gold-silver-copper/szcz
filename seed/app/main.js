@@ -1,22 +1,16 @@
 import { repair, run } from './agent.js'
 import { createMenu } from './commands.js'
 import { compact, contextSize } from './compact.js'
+import { startEffects } from './effects.js'
 import { highlight, languageOf } from './highlight.js'
 import { systemPrompt } from './prompt.js'
-import { tools } from './tools.js'
+import { memory, tools } from './tools.js'
 import { createView, element } from './view.js'
 
 const kernel = parent.szcz.connect(window)
 const $ = id => document.getElementById(id)
 const input = $('input')
 const view = createView($('log'))
-
-const IDEAS = [
-  'Turn yourself into a 1980s amber terminal',
-  'Add a synth I can play with my keyboard',
-  'Add a microphone button so I can talk to you',
-  'Explain how you work, from your own source',
-]
 
 // --- chats: each has its own address, and the address without one is the home page
 
@@ -52,12 +46,25 @@ const chats = async () => [await kernel.kv.get('chats')].flat().filter(one => ty
 
 async function save(saved) {
   if (!saved.transcript.length) return // a new chat is saved with its first message, which names it
-  saved.title ||= saved.transcript.find(({ text }) => !text.startsWith('[kernel]'))?.text.slice(0, 60) ?? ''
+  saved.title ||= saved.transcript.find(({ text }) => !text.startsWith('[kernel]'))?.text.slice(0, 200) ?? ''
   await kernel.kv.set('chat:' + saved.id, saved)
+  if (kernel.mode !== 'probe') others.postMessage(saved.id)
   const index = await chats()
   if (index[0]?.id !== saved.id) await kernel.kv.set('chats', [{ id: saved.id, title: saved.title, time: Date.now() }, ...index.filter(({ id }) => id !== saved.id)])
   if (saved === chat && kernel.route.get() !== saved.id) kernel.route.push(saved.id)
   if (saved === chat) showPlace()
+}
+
+// Other tabs may have the same chat open. An idle one follows along, and only one at a time may work on it.
+const others = new BroadcastChannel('szcz')
+const lockOf = one => `szcz:${kernel.mode}:${one.id}` // a test start opens the chat that is waiting for it
+const busyElsewhere = async () => (await navigator.locks.query()).held.some(({ name }) => name === lockOf(chat))
+others.onmessage = async ({ data: id }) => {
+  if (id !== chat?.id || running) return
+  const found = await kernel.kv.get('chat:' + id)
+  if (!found || id !== chat.id || running) return
+  chat = found
+  await draw()
 }
 
 function showPlace() {
@@ -76,7 +83,8 @@ function follow(change) {
 
 async function draw() {
   view.clear()
-  chat.transcript.forEach(view.entry)
+  chat.transcript.forEach(view.entry) // at once: an entry that comes in between would be drawn twice
+  if (document.activeElement !== $('notes')) $('notes').value = await memory(kernel)
   const index = await chats()
   $('chats').replaceChildren(...index.map(({ id, title, time }) => element('li', {},
     element('a', { href: kernel.route.href(id), target: '_top', textContent: title }),
@@ -124,7 +132,8 @@ async function work(state, detail, task) {
     await recorded
     const { selected, effort } = await kernel.llm.models()
     if (!selected) throw new Error('This account has no usable models.')
-    await task(mine, { chat: mine, llm: kernel.llm, model: selected.id, effort, window: selected.context, signal: controller.signal })
+    const { signal } = controller
+    await navigator.locks.request(lockOf(mine), { signal }, () => task(mine, { chat: mine, llm: kernel.llm, model: selected.id, effort, window: selected.context, signal }))
   } catch (error) {
     if (!controller.signal.aborted && chat === mine) showError(error)
   } finally {
@@ -147,6 +156,7 @@ function showContext() {
 async function submit(text) {
   if (!text.trim()) return
   if (text.startsWith('/') && menu.run(text)) return
+  if (!running && await busyElsewhere()) { input.value = text; return note('This chat is busy in another tab.') }
   if (text.startsWith('!')) return runMine(text.slice(1).trim())
   if (!kernel.llm.status().signedIn) { input.value = text; return kernel.signIn() }
   chat.queue.push(text)
@@ -155,7 +165,7 @@ async function submit(text) {
 
 /** "! code" runs JavaScript yourself. The model sees it with your next message. */
 async function runMine(source) {
-  const code = /^(return|const|let|for|if|throw)\b|;|\n/.test(source) ? source : `return (${source})`
+  const code = /^(return|const|let|for|if|throw)\b|;|\n/.test(source) ? source : `return (${source}\n)`
   const result = await tools.find(({ name }) => name === 'js').run({ code, where: 'page' }, { kernel, show }).catch(String)
   const text = `! ${source}\n${result}`
   if (running) chat.queue.push(text) // never between a step and its result
@@ -165,7 +175,7 @@ async function runMine(source) {
 const go = () => work('waiting', '', async (mine, options) => {
   const here = work => (...args) => { if (chat === mine) work(...args) }
   await run({
-    ...options, tools, system: systemPrompt(await kernel.fs.list()),
+    ...options, tools, system: systemPrompt(await kernel.fs.list(), await memory(kernel)),
     context: { kernel, show },
     save: () => save(mine),
     on: {
@@ -225,10 +235,27 @@ const menu = createMenu({
   ],
 })
 
+// What you have not sent yet survives a reload and a new version.
+const keepDraft = () => { if (kernel.mode !== 'probe') sessionStorage.setItem('szcz.draft', input.value) }
+input.addEventListener('input', keepDraft)
+input.addEventListener('keyup', keepDraft) // the / menu empties the box without an input event
+if (kernel.mode !== 'probe') input.value = sessionStorage.getItem('szcz.draft') ?? ''
+
+/** Stops, and gives back the messages that were still waiting. */
+function stop() {
+  if (!running) return
+  running.abort()
+  const mine = chat.queue.filter(text => !text.startsWith('! '))
+  chat.queue = chat.queue.filter(text => text.startsWith('! '))
+  input.value = [...mine, input.value].filter(Boolean).join('\n')
+  keepDraft()
+}
+
 $('composer').onsubmit = event => {
   event.preventDefault()
   const text = input.value
   input.value = ''
+  keepDraft()
   submit(text)
 }
 input.onkeydown = event => {
@@ -239,9 +266,10 @@ input.onkeydown = event => {
     event.preventDefault()
   }
 }
+$('notes').oninput = () => kernel.kv.set('memory', $('notes').value)
 $('card').onclick = event => { if (event.target === $('card') || event.target === $('tools')) input.focus() }
-$('stop').onclick = () => running?.abort()
-addEventListener('keydown', event => { if (event.key === 'Escape' && !event.isComposing && !event.defaultPrevented) running?.abort() })
+$('stop').onclick = stop
+addEventListener('keydown', event => { if (event.key === 'Escape' && !event.isComposing && !event.defaultPrevented) stop() })
 
 // --- account
 
@@ -266,15 +294,15 @@ $('efforts').onchange = () => kernel.llm.choose({ effort: $('efforts').value })
 
 // --- start
 
-$('ideas').append(...IDEAS.map(text => element('li', {}, element('button', { type: 'button', textContent: text, onclick: () => submit(text) }))))
-addEventListener('hashchange', openChat)
+addEventListener('hashchange', async () => { await openChat(); input.focus() })
 await openChat()
 addEventListener('account', showModels)
 showModels()
+const notice = kernel.takeNotice()
+startEffects(chat.resume && !notice) // it celebrates a new version
 kernel.ready()
 
 if (kernel.mode !== 'probe') {
-  const notice = kernel.takeNotice()
   if (notice) chat.queue.push(`[kernel] ${notice}`)
   if (chat.resume) go()
 }

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdir, mkdtemp } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, afterEach, before, beforeEach, test } from 'node:test'
@@ -56,6 +56,7 @@ test('the agent rewrites itself and carries on in the new version', async () => 
   await say('go dark')
   await agent().getByText('I am dark now.').waitFor()
   assert.equal(await agent().locator('body').evaluate(body => getComputedStyle(body).backgroundColor), 'rgb(1, 2, 3)')
+  assert.equal(await page.locator('nav').evaluate(bar => getComputedStyle(bar).backgroundColor), 'rgb(1, 2, 3)', 'the bar follows the page')
   assert.match(last(last(server.mock.requests).messages).content, /went live/)
   assert.equal(await agent().getByRole('heading', { name: 'go dark' }).count(), 1)
 
@@ -142,6 +143,18 @@ test('another text box before the message box does no harm', async () => {
   assert.equal(await agent().locator('#pad').inputValue(), '')
 })
 
+test('a message form with more required fields passes honestly', async () => {
+  await open()
+  await connect()
+  server.mock.script = [
+    { calls: [['edit', { path: 'app/index.html', old_text: '<div id="card">', new_text: '<select id="kind" required><option value="">Kind</option><option>Question</option></select><input id="subject" required>\n    <div id="card">' }], ['apply', { note: 'A proper form' }]] },
+    { text: 'Fill it in.' },
+  ]
+  await say('more fields')
+  await agent().getByText('Fill it in.').waitFor()
+  assert.match(last(last(server.mock.requests).messages).content, /went live/)
+})
+
 test('a test start that never finished is reported', async () => {
   await open()
   await connect()
@@ -188,7 +201,7 @@ test('code runs in the page and in a worker', async () => {
   await agent().getByText('Ran.').waitFor()
   await agent().locator('#shown').waitFor()
   const results = last(server.mock.requests).messages.filter(message => message.role === 'tool').map(message => message.content)
-  assert.equal(results[0], 'hi\n12')
+  assert.equal(results[0], `hi\n${JSON.parse(await readFile('seed/manifest.json', 'utf8')).length}`)
   assert.match(results[1], /undefined[^]*from worker/)
 })
 
@@ -215,10 +228,11 @@ test('chats are pages: links, titles and the back button work', async () => {
   await page.getByRole('link', { name: 'szcz' }).click()
   await agent().getByRole('link', { name: 'one' }).waitFor()
   await page.screenshot({ path: `shots/${name}-home.png` })
-  await say('two')
+  await page.keyboard.type('two')
+  await page.keyboard.press('Enter')
   await agent().getByText('Second answer.').waitFor()
   await page.goBack()
-  await agent().getByRole('heading', { name: 'This page can rewrite itself' }).waitFor()
+  await agent().getByRole('heading', { name: 'self-modifying coding agent' }).waitFor()
   await page.goBack()
   await agent().getByText('First answer.').waitFor()
   const url = page.url()
@@ -407,7 +421,7 @@ test('safe mode leaves the agent off until you pick a version', async () => {
   await page.getByText('The agent is not running.').waitFor()
   assert.equal(await page.locator('iframe').count(), 0)
   await page.getByRole('button', { name: 'Reset to original' }).click()
-  await agent().getByRole('heading', { name: 'This page can rewrite itself' }).waitFor()
+  await agent().getByRole('heading', { name: 'self-modifying coding agent' }).waitFor()
   assert.equal(new URL(page.url()).search, '')
 })
 
@@ -420,7 +434,7 @@ test('two chats opened quickly end on the last one, and your JavaScript never sp
   const id = new URL(page.url()).hash
   await page.evaluate(hash => { location.hash = '#none'; location.hash = hash }, id)
   await page.evaluate(() => { location.hash = '' })
-  await agent().getByRole('heading', { name: 'This page can rewrite itself' }).waitFor()
+  await agent().getByRole('heading', { name: 'self-modifying coding agent' }).waitFor()
 
   server.mock.requests = []
   server.mock.script = [{ calls: [['js', { where: 'page', code: 'await new Promise(resolve => setTimeout(resolve, 1500))' }]] }, { text: '<p>Done waiting.</p>' }]
@@ -430,6 +444,63 @@ test('two chats opened quickly end on the last one, and your JavaScript never sp
   await agent().locator('#input').press('Enter')
   await agent().getByText('Done waiting.').waitFor()
   assert.deepEqual(last(server.mock.requests).messages.map(({ role }) => role), ['system', 'user', 'assistant', 'tool', 'user'])
+})
+
+test('memory is shared by people and the agent, in every chat', async () => {
+  await open()
+  await connect()
+  await agent().locator('#notes').fill('I am Kim.')
+  server.mock.script = [
+    { calls: [['remember', { note: 'Likes short answers.' }]] }, { text: 'Noted.' },
+    { calls: [['remember', { forget: 'I am Kim.', note: 'I am Sam.' }]] }, { text: 'Changed.' },
+  ]
+  await say('be brief')
+  await agent().getByText('Noted.').waitFor()
+  assert.match(server.mock.requests[0].messages[0].content, /I am Kim\./)
+  await page.getByRole('link', { name: 'szcz' }).click()
+  await agent().getByRole('heading', { name: 'self-modifying coding agent' }).waitFor()
+  assert.equal(await agent().locator('#notes').inputValue(), 'I am Kim.\nLikes short answers.')
+  await say('call me Sam')
+  await agent().getByText('Changed.').waitFor()
+  assert.match(server.mock.requests[2].messages[0].content, /Likes short answers\./, 'another chat knows it too')
+  await page.goto(server.origin + '/szcz/')
+  await agent().locator('#input').waitFor()
+  assert.equal(await agent().locator('#notes').inputValue(), 'Likes short answers.\nI am Sam.')
+  await page.screenshot({ path: `shots/${name}-memory.png` })
+})
+
+test('two tabs with the same chat keep each other\'s messages', async () => {
+  await open()
+  await connect()
+  server.mock.script = [{ text: 'Base answer.' }]
+  await say('base')
+  await agent().getByText('Base answer.').waitFor()
+  const other = await context.newPage()
+  await other.goto(page.url())
+  await agentIn(other).getByText('Base answer.').waitFor()
+  await agentIn(other).locator('#input').fill("! 'from two' // with a comment")
+  await agentIn(other).locator('#input').press('Enter')
+  await agent().locator('.output', { hasText: 'from two' }).waitFor()
+  await say("! 'from one'")
+  await agentIn(other).locator('.output', { hasText: 'from one' }).waitFor()
+  await other.reload()
+  for (const text of ['from two', 'from one']) await agentIn(other).locator('.output', { hasText: text }).waitFor()
+})
+
+test('stopping gives back what was waiting, says so, and a draft survives a reload', async () => {
+  await open()
+  await connect()
+  server.mock.script = [{ text: 'A slow answer that goes on for quite a while and then some.', slow: 1500 }]
+  await say('long')
+  await agent().getByText('A slow answer').waitFor()
+  await say('later')
+  await agent().getByText('1 queued').waitFor()
+  await page.keyboard.press('Escape')
+  await agent().getByText('Stopped before the end.').waitFor()
+  assert.equal(await agent().locator('#input').inputValue(), 'later')
+  await page.reload()
+  await agent().getByText('Stopped before the end.').waitFor()
+  assert.equal(await agent().locator('#input').inputValue(), 'later')
 })
 
 test('a hosted page explains how to use a ChatGPT plan', async () => {

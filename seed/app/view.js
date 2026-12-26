@@ -87,6 +87,7 @@ export function createView(log) {
       }
       live = thought = null
       if (entry.text) add(answer(entry.text))
+      if (entry.stopped) add(element('p', { className: 'note', textContent: 'Stopped before the end.' }))
       entry.calls.forEach(call => add(step(call)))
     } else {
       const node = steps.get(entry.id)

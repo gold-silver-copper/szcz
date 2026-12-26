@@ -54,7 +54,7 @@ export async function run({ chat, llm, model, effort, window = WINDOW, system, t
         window = Math.min(window, statedLimit(error.message) ?? window)
         if (await shrink()) continue
       }
-      if (partial) await add({ role: 'assistant', text: partial, calls: [] })
+      if (partial) await add({ role: 'assistant', text: partial, calls: [], stopped: true })
       throw error
     }
     refused = false

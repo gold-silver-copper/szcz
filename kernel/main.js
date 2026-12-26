@@ -117,9 +117,21 @@ function closeFrame(frame) {
   frame.el.remove()
 }
 
+/** The bar takes the colours of the page below it. */
+function tint({ el }) {
+  const { body, documentElement } = el.contentDocument
+  const styles = [body, documentElement].map(node => el.contentWindow.getComputedStyle(node))
+  const page = styles.find(({ backgroundColor }) => !/^(transparent|rgba\(.*, 0\))$/.test(backgroundColor))
+  const bar = document.querySelector('nav')
+  bar.style.background = page?.backgroundColor ?? ''
+  for (const name of ['--grey', '--text']) page ? bar.style.setProperty(name, styles[0].color) : bar.style.removeProperty(name)
+}
+matchMedia('(prefers-color-scheme: dark)').onchange = () => { for (const frame of frames) if (frame.mode === 'live') tint(frame) }
+
 function show(frame) {
   for (const other of [...frames]) if (other !== frame) closeFrame(other)
   frame.el.className = ''
+  tint(frame)
   statusLine.hidden = true
   // A frame cannot take the focus while it is hidden, so what the agent asked for at start was lost.
   if (!document.querySelector('dialog')) focusAgent()
