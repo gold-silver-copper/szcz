@@ -14,6 +14,8 @@ const code = (text, language, tag = 'code') => { const node = element(tag, { tex
 export const seconds = ms => ms < 10000 ? `${(ms / 1000).toFixed(1)}s` : `${Math.round(ms / 1000)}s`
 const parse = args => { try { return JSON.parse(args || '{}') } catch { return {} } }
 
+const plain = text => text.replaceAll('**', '') // thoughts come in Markdown
+
 /** The lines that differ, with the equal ones around them left out. */
 export function diff(before, after) {
   let [a, b] = [before.split('\n'), after.split('\n')]
@@ -54,7 +56,8 @@ export function createView(log) {
     const language = languageOf(input.path)
     if (name === 'edit' && input.old_text != null) {
       const { removed, added } = diff(input.old_text, input.new_text ?? '')
-      summary.append(span('added', `+${added.length}`), span('removed', `−${removed.length}`))
+      if (added.length) summary.append(span('added', `+${added.length}`))
+      if (removed.length) summary.append(span('removed', `−${removed.length}`))
       const lines = (all, className) => all.map(line => { const row = code(line || ' ', language, 'div'); row.className = className; return row })
       node.append(element('pre', { className: 'diff' }, ...lines(removed, 'removed'), ...lines(added, 'added')))
     } else if (input.content != null || input.code != null) {
@@ -79,7 +82,7 @@ export function createView(log) {
         const node = thought ?? add(element('details', { className: 'thought' }, element('summary'), element('p')))
         node.open = false
         node.firstChild.textContent = `Thought for ${seconds(entry.thought.ms)}`
-        node.lastChild.textContent = entry.thought.text
+        node.lastChild.textContent = plain(entry.thought.text)
       }
       live = thought = null
       if (entry.text) add(answer(entry.text))
@@ -108,7 +111,7 @@ export function createView(log) {
 
     thinking(delta) {
       thought ??= add(element('details', { className: 'thought', open: true }, element('summary', { textContent: 'Thinking' }), element('p')))
-      thought.lastChild.append(delta)
+      thought.lastChild.append(plain(delta))
     },
 
     writing(delta, follow) {

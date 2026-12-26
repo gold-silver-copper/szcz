@@ -110,9 +110,9 @@ function startClock() {
 function showContext() {
   const used = chat.transcript.findLast(entry => entry.usage)?.usage
   const size = current?.context
-  $('context').hidden = !used || !size
-  if (!used || !size) return
-  const tokens = used.input + used.cached + used.output
+  const tokens = used ? used.input + used.cached + used.output : 0
+  $('context').hidden = !(tokens / size > .1) // nobody needs an empty meter
+  if (!tokens || !size) return
   $('context').value = tokens / size
   $('context').title = `${tokens.toLocaleString()} of ${size.toLocaleString()} tokens of memory used. /compact makes room.`
 }
