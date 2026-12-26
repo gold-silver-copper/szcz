@@ -1,5 +1,5 @@
-// A tree is a Map of path -> string | Blob. `work` is what the agent edits,
-// `live` is what runs, `seed` is what the site shipped. Snapshots are versions of `live`.
+// A tree is a Map of path -> text. `work` is what the agent edits, `live` is what
+// runs, `seed` is what the site shipped. Snapshots are versions of `live`.
 let opening
 const open = () => opening ??= new Promise((resolve, reject) => {
   const request = indexedDB.open('szcz', 1)
@@ -30,79 +30,58 @@ async function transact(names, mode, body) {
     )
   })
 }
+const everything = body => transact(['trees', 'snapshots', 'kv'], 'readwrite', body)
 
 export const get = key => transact(['kv'], 'readonly', kv => done(kv.get(key)))
 export const set = (key, value) => transact(['kv'], 'readwrite', kv => done(kv.put(value, key)))
 export const remove = key => transact(['kv'], 'readwrite', kv => done(kv.delete(key)))
 export const tree = name => transact(['trees'], 'readonly', trees => done(trees.get(name)))
+export const replaceWork = next => transact(['trees'], 'readwrite', trees => done(trees.put(next, 'work')))
 
-export const update = (name, change) => transact(['trees'], 'readwrite', async trees => {
-  const current = await done(trees.get(name)) ?? new Map()
-  const result = change(current)
-  await done(trees.put(current, name))
+export const updateWork = change => transact(['trees'], 'readwrite', async trees => {
+  const work = await done(trees.get('work'))
+  const result = change(work)
+  trees.put(work, 'work')
   return result
 })
 
-export const replaceWork = next => transact(['trees'], 'readwrite', trees => done(trees.put(next, 'work')))
-
-export function same(a, b) {
-  if (!a || !b || a.size !== b.size) return false
-  return [...a].every(([path, content]) => b.has(path) && sameContent(content, b.get(path)))
-}
-
-export const sameContent = (a, b) => a === b || (a instanceof Blob && b instanceof Blob && a.size === b.size && a.type === b.type)
-
-export function changes(before, after) {
-  const paths = new Set([...before.keys(), ...after.keys()])
-  return [...paths].filter(path => !before.has(path) || !after.has(path) || !sameContent(before.get(path), after.get(path))).sort()
-}
+export const changes = (before, after) => [...new Set([...before.keys(), ...after.keys()])].filter(path => before.get(path) !== after.get(path)).sort()
 
 const KEEP = 40
 
-async function record(snapshots, kv, label, files) {
-  const id = await done(snapshots.add({ label, time: Date.now(), tree: files }))
-  await done(kv.put(id, 'head'))
+/** Makes `files` what runs, as a new version. */
+export const publish = (label, files, names = ['live', 'work']) => everything(async (trees, snapshots, kv) => {
+  for (const name of names) trees.put(files, name)
+  kv.put(await done(snapshots.add({ label, time: Date.now(), tree: files })), 'head')
   const ids = await done(snapshots.getAllKeys())
   // The first snapshot is the original, and always stays.
   for (const old of ids.slice(1, Math.max(1, ids.length - KEEP + 1))) snapshots.delete(old)
-  return id
-}
-
-/** Makes `files` what runs, as a new version. */
-export const publish = (label, files) => transact(['trees', 'snapshots', 'kv'], 'readwrite', async (trees, snapshots, kv) => {
-  trees.put(files, 'live')
-  trees.put(files, 'work')
-  return record(snapshots, kv, label, files)
 })
 
-/** First visit, or a site update for someone who has changed nothing. */
-export const plant = (label, seed) => transact(['trees', 'snapshots', 'kv'], 'readwrite', async (trees, snapshots, kv) => {
-  for (const name of ['seed', 'live', 'work']) trees.put(seed, name)
-  return record(snapshots, kv, label, seed)
-})
+/** What the site ships: on the first visit, as an update, or to start over. */
+export const plant = (label, seed) => publish(label, seed, ['seed', 'live', 'work'])
 
 export const versions = () => transact(['snapshots', 'kv'], 'readonly', async (snapshots, kv) => {
   const [all, head] = [await done(snapshots.getAll()), await done(kv.get('head'))]
   return all.map(({ id, label, time }) => ({ id, label, time, current: id === head })).reverse()
 })
 
-export const restore = id => transact(['trees', 'snapshots', 'kv'], 'readwrite', async (trees, snapshots, kv) => {
-  const snapshot = await done(snapshots.get(id))
-  if (!snapshot) throw new Error('That version is gone')
-  trees.put(snapshot.tree, 'live')
-  trees.put(snapshot.tree, 'work')
+export const restore = id => everything(async (trees, snapshots, kv) => {
+  const { tree } = await done(snapshots.get(id))
+  for (const name of ['live', 'work']) trees.put(tree, name)
   kv.put(id, 'head')
 })
 
 /** Goes back one version after a failed start. `work` keeps the broken code, to be repaired. */
-export const stepBack = () => transact(['trees', 'snapshots', 'kv'], 'readwrite', async (trees, snapshots, kv) => {
+export const stepBack = () => everything(async (trees, snapshots, kv) => {
+  const all = await done(snapshots.getAll())
   const head = await done(kv.get('head'))
-  const ids = (await done(snapshots.getAllKeys())).filter(id => id < head)
-  if (!ids.length) return null
-  const [from, to] = [await done(snapshots.get(head)), await done(snapshots.get(ids.at(-1)))]
+  const from = all.findIndex(({ id }) => id === head)
+  if (from < 1) return null
+  const to = all[from - 1]
   trees.put(to.tree, 'live')
   kv.put(to.id, 'head')
-  return { from: from?.label ?? 'unknown', to: to.label }
+  return { from: all[from].label, to: to.label }
 })
 
 export function normalise(path) {

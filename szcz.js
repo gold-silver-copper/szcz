@@ -6,7 +6,7 @@
 // The tokens stay in a file only you can read. The page never sees them.
 import { spawn } from 'node:child_process'
 import { realpathSync } from 'node:fs'
-import { chmod, mkdir, readFile, rename, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { homedir } from 'node:os'
 import { extname, join } from 'node:path'
@@ -18,9 +18,6 @@ import * as siwc from './kernel/siwc.js'
 const PORT = 4747 // fixed: the browser keeps chats and versions per address
 const ROOT = fileURLToPath(new URL('.', import.meta.url))
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json' }
-const RELAY = { 'GET /local/openai/models': '/models', 'POST /local/openai/responses': '/responses' }
-// With the page's own key: OpenAI does not let pages read why it refused one.
-const KEY_RELAY = { 'GET /local/openai-key/models': '/models', 'POST /local/openai-key/responses': '/responses' }
 const REFRESH_EARLY = 5 * 60 * 1000
 const ATTEMPT_MS = 15 * 60 * 1000
 
@@ -36,7 +33,6 @@ export async function serve({ port = PORT, directory = configDirectory(), reques
   const save = () => saving = saving.catch(() => {}).then(async () => {
     await mkdir(directory, { recursive: true, mode: 0o700 })
     await writeFile(file + '.new', JSON.stringify(state, null, 2), { mode: 0o600 })
-    await chmod(file + '.new', 0o600)
     await rename(file + '.new', file)
   })
   await save() // the host id must exist before the first sign-in
@@ -120,7 +116,7 @@ export async function serve({ port = PORT, directory = configDirectory(), reques
         const told = event
         event = null
         return json(response, 200, {
-          signedIn: Boolean(state.session), id: state.session?.clientId, email: state.session?.email, event: told,
+          signedIn: Boolean(state.session), id: state.session?.clientId, event: told,
           accounts: state.registrations.map(({ clientId, email }) => ({ id: clientId, email })),
         })
       }
@@ -130,8 +126,9 @@ export async function serve({ port = PORT, directory = configDirectory(), reques
         await save()
         return json(response, 200, { confirmed: !old || await siwc.revoke(old, request) })
       }
-      if (RELAY[route]) return relay(incoming, response, RELAY[route])
-      if (KEY_RELAY[route]) return relay(incoming, response, KEY_RELAY[route], incoming.headers.authorization ?? 'Bearer none')
+      // `openai-key` is for the page's own key: OpenAI does not let pages read why it refused one.
+      const [, kind, path] = /^(?:GET|POST) \/local\/(openai|openai-key)(\/models|\/responses)$/.exec(route) ?? []
+      if (kind) return relay(incoming, response, path, kind === 'openai-key' ? incoming.headers.authorization ?? 'Bearer none' : undefined)
       return response.writeHead(404).end()
     }
     const path = url.pathname === '/' ? 'index.html' : decodeURIComponent(url.pathname.slice(1))

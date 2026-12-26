@@ -3,29 +3,23 @@ const clip = text => text.length > LIMIT ? `${text.slice(0, LIMIT)}\n… cut, ${
 const string = description => ({ type: 'string', description })
 const object = (properties, required = Object.keys(properties)) => ({ type: 'object', properties, required, additionalProperties: false })
 
-const textOf = async (kernel, path) => {
-  const content = await kernel.fs.read(path)
-  if (typeof content !== 'string') throw new Error(`${path} is binary (${content.size} bytes, ${content.type})`)
-  return content
-}
-
 export const tools = [
   {
     name: 'read',
-    description: 'Read a text file from the work tree.',
+    description: 'Read a file from the work tree.',
     parameters: object({ path: string('For example app/main.js') }),
-    run: async ({ path }, { kernel }) => clip(await textOf(kernel, path)),
+    run: async ({ path }, { kernel }) => clip(await kernel.fs.read(path)),
   },
   {
     name: 'search',
-    description: 'Find a regular expression in all text files of the work tree. Returns path:line: text.',
+    description: 'Find a regular expression in all files of the work tree. Returns path:line: text.',
     parameters: object({ query: string('JavaScript regular expression, for example drawSelf|--grey') }),
     async run({ query }, { kernel }) {
       const pattern = new RegExp(query)
       const found = []
       for (const path of await kernel.fs.list()) {
-        const content = await kernel.fs.read(path)
-        if (typeof content === 'string') content.split('\n').forEach((line, i) => { if (pattern.test(line)) found.push(`${path}:${i + 1}: ${line.trim().slice(0, 200)}`) })
+        const lines = (await kernel.fs.read(path)).split('\n')
+        lines.forEach((line, i) => { if (pattern.test(line)) found.push(`${path}:${i + 1}: ${line.trim().slice(0, 200)}`) })
       }
       return clip(found.join('\n')) || 'No matches.'
     },
@@ -44,7 +38,7 @@ export const tools = [
     description: 'Replace one exact piece of text in a work tree file. old_text must occur exactly once.',
     parameters: object({ path: string('The file'), old_text: string('Text to replace, copied exactly'), new_text: string('What to put there') }),
     async run({ path, old_text, new_text }, { kernel }) {
-      const content = await textOf(kernel, path)
+      const content = await kernel.fs.read(path)
       const count = old_text ? content.split(old_text).length - 1 : 0
       if (count !== 1) throw new Error(`old_text occurs ${count} times in ${path}, not once`)
       await kernel.fs.write(path, content.replace(old_text, () => new_text))

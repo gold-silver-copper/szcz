@@ -1,5 +1,5 @@
 import { stream } from './ai.js'
-import { compact, isFull, measure, statedLimit, TOO_LONG, visible } from './compact.js'
+import { compact, isFull, measure, statedLimit, TOO_LONG, visible, WINDOW } from './compact.js'
 
 /** Gives every tool call a result, so an interrupted chat can go on. */
 export function repair(transcript) {
@@ -13,7 +13,7 @@ export function repair(transcript) {
  * and is saved as it grows. A tool may return `{ text, after }`: `after` replaces
  * this page, so everything is saved first and the next page resumes the chat.
  */
-export async function run({ chat, llm, model, effort, window, system, tools, context, signal, save, on, maxTurns = 60 }) {
+export async function run({ chat, llm, model, effort, window = WINDOW, system, tools, context, signal, save, on, maxTurns = 60 }) {
   chat.resume = false
   chat.transcript = repair(chat.transcript)
   await save() // first, so that a crash here cannot resume again and again
@@ -51,8 +51,7 @@ export async function run({ chat, llm, model, effort, window, system, tools, con
     } catch (error) {
       if (!refused && !partial && TOO_LONG.test(`${error.code} ${error.message}`)) {
         refused = true
-        window = Math.min(window ?? Infinity, statedLimit(error.message) ?? Infinity)
-        if (window === Infinity) window = undefined
+        window = Math.min(window, statedLimit(error.message) ?? window)
         if (await shrink()) continue
       }
       if (partial) await add({ role: 'assistant', text: partial, calls: [] })

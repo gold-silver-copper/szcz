@@ -1,4 +1,5 @@
 // Draws a chat: what you asked, what it thought, what it did, what it answered.
+import { parseArgs } from './ai.js'
 import { clearHighlights, highlight, languageOf } from './highlight.js'
 import { html } from './html.js'
 
@@ -12,16 +13,14 @@ const span = (className, textContent) => element('span', { className, textConten
 let uncoloured = []
 const code = (text, language, tag = 'code') => { const node = element(tag, { textContent: text }); uncoloured.push([node, language]); return node }
 export const seconds = ms => ms < 10000 ? `${(ms / 1000).toFixed(1)}s` : `${Math.round(ms / 1000)}s`
-const parse = args => { try { return JSON.parse(args || '{}') } catch { return {} } }
-
 const plain = text => text.replaceAll('**', '') // thoughts come in Markdown
 
 /** The lines that differ, with the equal ones around them left out. */
 export function diff(before, after) {
-  let [a, b] = [before.split('\n'), after.split('\n')]
-  while (a.length && b.length && a[0] === b[0]) { a = a.slice(1); b = b.slice(1) }
-  while (a.length && b.length && a.at(-1) === b.at(-1)) { a = a.slice(0, -1); b = b.slice(0, -1) }
-  return { removed: a, added: b }
+  const [removed, added] = [before.split('\n'), after.split('\n')]
+  while (removed.length && added.length && removed[0] === added[0]) { removed.shift(); added.shift() }
+  while (removed.length && added.length && removed.at(-1) === added.at(-1)) { removed.pop(); added.pop() }
+  return { removed, added }
 }
 
 export function createView(log) {
@@ -47,7 +46,7 @@ export function createView(log) {
   }
 
   function step({ id, name, args }) {
-    const input = parse(args)
+    const input = parseArgs(args)
     const summary = element('summary', {}, element('i'), element('b', { textContent: name }), ' ')
     const node = element('details', { className: 'step' }, summary)
     node.dataset.state = 'waiting'
@@ -77,7 +76,7 @@ export function createView(log) {
       add(element('h2', { className: ran || entry.text.length > 200 ? 'long' : '', textContent: ran ? first : entry.text }))
       if (ran) add(element('pre', { className: 'output', textContent: rest.join('\n').trim() }))
     } else if (entry.role === 'summary') {
-      add(element('details', { className: 'thought' }, element('summary', { textContent: 'Everything above is summarised for the model' }), element('div', { className: 'summary' }, html(entry.text))))
+      add(element('details', { className: 'thought' }, element('summary', { textContent: 'Everything above is summarised for the model' }), element('div', {}, html(entry.text))))
     } else if (entry.role === 'assistant') {
       live?.node.remove()
       if (entry.thought) {
@@ -117,12 +116,10 @@ export function createView(log) {
     },
 
     writing(delta, follow) {
-      live ??= { text: '', drawn: true, node: add(element('div', { className: 'answer live' })) }
+      live ??= { text: '', node: add(element('div', { className: 'answer live' })) }
       live.text += delta
-      if (!live.drawn) return
-      live.drawn = false
       const current = live
-      requestAnimationFrame(() => { current.drawn = true; follow(() => current.node.replaceChildren(html(current.text))) })
+      current.frame ??= requestAnimationFrame(() => { current.frame = null; follow(() => current.node.replaceChildren(html(current.text))) })
     },
   }
 }

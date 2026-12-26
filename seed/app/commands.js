@@ -7,7 +7,7 @@ export function createMenu({ input, list, commands }) {
 
   function draw() {
     const typed = /^\/(\S*)$/.exec(input.value)
-    shown = typed ? commands().filter(({ name }) => name.startsWith(typed[1].toLowerCase())) : []
+    shown = typed ? commands.filter(({ name }) => name.startsWith(typed[1].toLowerCase())) : []
     at = Math.min(at, Math.max(0, shown.length - 1))
     list.hidden = !shown.length
     list.replaceChildren(...shown.map((command, i) => {
@@ -42,7 +42,7 @@ export function createMenu({ input, list, commands }) {
     /** Runs "/name words". Returns false if there is no such command. */
     run(text) {
       const [, name, rest] = /^\/(\S+)\s*(.*)$/s.exec(text) ?? []
-      const command = commands().find(known => known.name === name?.toLowerCase())
+      const command = commands.find(known => known.name === name?.toLowerCase())
       command?.run(rest.trim())
       return Boolean(command)
     },

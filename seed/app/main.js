@@ -4,7 +4,7 @@ import { compact, contextSize } from './compact.js'
 import { highlight, languageOf } from './highlight.js'
 import { systemPrompt } from './prompt.js'
 import { tools } from './tools.js'
-import { createView, element, seconds } from './view.js'
+import { createView, element } from './view.js'
 
 const kernel = parent.szcz.connect(window)
 const $ = id => document.getElementById(id)
@@ -27,15 +27,25 @@ async function openChat() {
   const id = kernel.route.get()
   if (chat && id === chat.id) return
   running?.abort()
-  chat = (id && await kernel.kv.get('chat:' + id)) || newChat()
+  const found = (id && await kernel.kv.get('chat:' + id)) || newChat()
+  if (id !== kernel.route.get()) return // another chat was opened meanwhile
+  chat = found
   await draw()
 }
 
 const newChat = () => ({ id: crypto.randomUUID(), title: '', transcript: [], queue: [], resume: false })
 
+/** Adds what you said to the chat. */
+async function record(text) {
+  const entry = { role: 'user', text }
+  chat.transcript.push(entry)
+  follow(() => view.entry(entry))
+  await save(chat)
+}
+
 async function save(saved) {
   if (!saved.transcript.length) return // a new chat is saved with its first message, which names it
-  saved.title ||= saved.transcript.find(entry => entry.role === 'user')?.text.slice(0, 60)
+  saved.title ||= saved.transcript[0].text.slice(0, 60)
   await kernel.kv.set('chat:' + saved.id, saved)
   const index = await kernel.kv.get('chats') ?? []
   if (index[0]?.id !== saved.id) await kernel.kv.set('chats', [{ id: saved.id, title: saved.title, time: Date.now() }, ...index.filter(({ id }) => id !== saved.id)])
@@ -88,25 +98,31 @@ function show(content) {
 // --- what it is doing now. style.css moves differently for each state.
 
 const DOING = { waiting: 'Waiting for the model', thinking: 'Thinking', writing: 'Writing', coding: 'Writing code', working: 'Running' }
-let since = 0
-let sent = false // before that, what is in the queue is what was just asked
-let clock
 
 function doing(state, detail = '') {
-  document.body.dataset.state = state ?? ''
-  $('status').hidden = $('stop').hidden = !state
-  $('send').hidden = Boolean(state) && !input.value.trim()
-  if (!state) return clearInterval(clock)
-  $('doing').textContent = [DOING[state], detail].filter(Boolean).join(' ')
+  document.body.dataset.state = state
+  $('doing').textContent = `${DOING[state]} ${detail}`
 }
 
-function startClock() {
-  since = performance.now()
-  sent = false
-  const tick = () => { $('clock').textContent = [seconds(performance.now() - since).replace(/\.\d/, ''), sent && chat.queue.length && `${chat.queue.length} queued`].filter(Boolean).join(' · ') }
-  clearInterval(clock)
+/** Runs one thing at a time, showing that it does. `task` gets the chat it is for, which may not stay the open one. */
+async function work(state, detail, task, text) {
+  const controller = running = new AbortController()
+  const [mine, began] = [chat, performance.now()]
+  const tick = () => { $('clock').textContent = `${Math.round((performance.now() - began) / 1000)}s${chat.queue.length ? ` · ${chat.queue.length} queued` : ''}` }
+  const clock = setInterval(tick, 500)
   tick()
-  clock = setInterval(tick, 500)
+  doing(state, detail)
+  try {
+    if (text) await record(text)
+    const { selected, effort } = await kernel.llm.models()
+    if (!selected) throw new Error('This account has no usable models.')
+    await task(mine, { chat: mine, llm: kernel.llm, model: selected.id, effort, window: selected.context, signal: controller.signal })
+  } catch (error) {
+    if (!controller.signal.aborted && chat === mine) showError(error)
+  } finally {
+    clearInterval(clock)
+    if (running === controller) { running = null; delete document.body.dataset.state; showPlace() }
+  }
 }
 
 function showContext() {
@@ -125,65 +141,43 @@ async function submit(text) {
   if (text.startsWith('/') && menu.run(text)) return
   if (text.startsWith('!')) return runMine(text.slice(1).trim())
   if (!kernel.llm.status().signedIn) { input.value = text; return kernel.signIn() }
-  chat.queue.push(text)
-  if (!running) await go()
+  if (running) chat.queue.push(text)
+  else await go(text)
 }
 
 /** "! code" runs JavaScript yourself. The model sees it with your next message. */
 async function runMine(source) {
-  const body = /^(return|const|let|for|if|throw)\b|;|\n/.test(source) ? source : `return (${source})`
-  const text = await tools.find(({ name }) => name === 'js').run({ code: body, where: 'page' }, { kernel, show }).catch(String)
-  const entry = { role: 'user', text: `! ${source}\n${text}` }
-  chat.transcript.push(entry)
-  follow(() => view.entry(entry))
-  await save(chat)
+  const code = /^(return|const|let|for|if|throw)\b|;|\n/.test(source) ? source : `return (${source})`
+  const result = await tools.find(({ name }) => name === 'js').run({ code, where: 'page' }, { kernel, show }).catch(String)
+  const text = `! ${source}\n${result}`
+  if (running) chat.queue.push(text) // never between a step and its result
+  else await record(text)
 }
 
-async function go() {
-  const controller = running = new AbortController()
-  const mine = chat
+const go = text => work('waiting', '', async (mine, options) => {
   const here = work => (...args) => { if (chat === mine) work(...args) }
-  startClock()
-  doing('waiting')
-  try {
-    const { models, selected, effort } = await kernel.llm.models()
-    if (!selected) throw new Error('This account has no usable models.')
-    await run({
-      chat: mine, llm: kernel.llm, model: selected, effort, window: models.find(({ id }) => id === selected)?.context, tools, signal: controller.signal,
-      system: systemPrompt(await kernel.fs.list()),
-      context: { kernel, show },
-      save: () => save(mine),
-      on: {
-        state: here((...what) => { sent = true; doing(...what) }),
-        thinking: here(delta => follow(() => view.thinking(delta))),
-        writing: here(delta => view.writing(delta, follow)),
-        running: here(view.running),
-        redraw: here(draw),
-        entry: here(entry => { follow(() => view.entry(entry)); showContext() }),
-      },
-    })
-  } catch (error) {
-    if (!controller.signal.aborted) here(showError)(error)
-  } finally {
-    if (running === controller) { running = null; doing(null); showPlace() }
-  }
-}
+  await run({
+    ...options, tools, system: systemPrompt(await kernel.fs.list()),
+    context: { kernel, show },
+    save: () => save(mine),
+    on: {
+      state: here(doing),
+      thinking: here(delta => follow(() => view.thinking(delta))),
+      writing: here(delta => view.writing(delta, follow)),
+      running: here(view.running),
+      redraw: here(draw),
+      entry: here(entry => { follow(() => view.entry(entry)); showContext() }),
+    },
+  })
+}, text)
 
-async function compactNow(focus) {
-  if (running) return note('It does that by itself when needed. Wait until I am done, or press Escape.')
-  const controller = running = new AbortController()
-  const mine = chat
-  startClock()
-  doing('writing', 'a summary of the earlier messages')
-  try {
-    const { models, selected } = await kernel.llm.models()
+const compactNow = focus => running ? note('It does that by itself when needed. Wait until I am done, or press Escape.')
+  : work('writing', 'a summary of the earlier messages', async (mine, options) => {
     mine.transcript = repair(mine.transcript)
-    const done = await compact({ chat: mine, llm: kernel.llm, model: selected, window: models.find(({ id }) => id === selected)?.context, focus, asked: true, signal: controller.signal })
+    const done = await compact({ ...options, focus, asked: true })
     if (done) await save(mine)
-    if (chat === mine && done) await draw()
-    if (chat === mine && !done) note('There is nothing to summarise yet.')
-  } catch (error) { if (!controller.signal.aborted && chat === mine) showError(error) } finally { running = null; doing(null); showPlace() }
-}
+    if (chat === mine) done ? await draw() : note('There is nothing to summarise yet.')
+  })
 
 // --- your own source
 
@@ -194,31 +188,27 @@ async function showFiles() {
   $('files').showModal()
 }
 async function showFile() {
-  const text = await kernel.fs.read($('file').value)
-  $('source').replaceChildren(element('code', { textContent: typeof text === 'string' ? text : `${text.size} bytes` }))
+  $('source').replaceChildren(element('code', { textContent: await kernel.fs.read($('file').value) }))
   highlight($('source').firstChild, languageOf($('file').value))
 }
 $('file').onchange = showFile
 
 // --- the message box
 
-const pickModel = words => {
-  const found = words && [...$('models').options].find(({ value, text }) => `${value} ${text}`.toLowerCase().includes(words.toLowerCase()))
-  if (!found) return note(`Models: ${[...$('models').options].map(({ text }) => text).join(', ')}`)
-  $('models').value = found.value
-  $('models').onchange()
-}
-const pickEffort = level => {
-  if (![...$('efforts').options].some(({ value }) => value === level)) return note(`Effort can be: ${[...$('efforts').options].map(({ value }) => value).join(', ') || 'not set for this model'}`)
-  $('efforts').value = level
-  $('efforts').onchange()
+/** Chooses the option of `select` that has these words in it. */
+const pick = select => words => {
+  const options = [...select.options]
+  const found = words && options.find(({ value, text }) => `${value} ${text}`.toLowerCase().includes(words.toLowerCase()))
+  if (!found) return note(`Choose one of: ${options.map(({ text }) => text).join(', ') || 'nothing, for this model'}`)
+  select.value = found.value
+  select.onchange()
 }
 const menu = createMenu({
   input, list: $('menu'),
-  commands: () => [
+  commands: [
     { name: 'new', about: 'Start a new chat', run: () => open(kernel.route.href(''), '_top') },
-    { name: 'model', about: 'Choose the model', takes: true, run: pickModel },
-    { name: 'effort', about: 'Choose how hard it thinks', takes: true, run: pickEffort },
+    { name: 'model', about: 'Choose the model', takes: true, run: pick($('models')) },
+    { name: 'effort', about: 'Choose how hard it thinks', takes: true, run: pick($('efforts')) },
     { name: 'compact', about: 'Summarise the older messages for the model', run: compactNow },
     { name: 'files', about: 'Look at my source code', run: showFiles },
     { name: 'versions', about: 'Go back to an earlier version of me', run: () => kernel.versions() },
@@ -232,9 +222,7 @@ $('composer').onsubmit = event => {
   const text = input.value
   input.value = ''
   submit(text)
-  if (running) $('send').hidden = true
 }
-input.oninput = () => { if (running) $('send').hidden = !input.value.trim() }
 input.onkeydown = event => {
   if (event.isComposing || menu.key(event)) return
   if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); $('composer').requestSubmit() }
@@ -256,24 +244,24 @@ async function showModels() {
   if (!kernel.llm.status().signedIn) return
   try {
     const { models, selected, effort } = await kernel.llm.models()
-    current = models.find(({ id }) => id === selected)
-    $('models').replaceChildren(...models.map(({ id, label }) => new Option(label, id, false, id === selected)))
+    current = selected
+    if (!selected) return
+    $('models').replaceChildren(...models.map(({ id, label }) => new Option(label, id, false, id === selected.id)))
+    $('efforts').replaceChildren(...selected.efforts.map(level => new Option(level, level, false, level === effort)))
     $('models').hidden = false
-    const levels = current?.efforts ?? []
-    $('efforts').replaceChildren(...levels.map(level => new Option(level, level, false, level === effort)))
-    $('efforts').hidden = !levels.length
-    if (chat) showContext()
+    $('efforts').hidden = !selected.efforts.length
+    showContext()
   } catch (error) { if (kernel.mode !== 'probe') showError(error) }
 }
-$('models').onchange = async () => { await kernel.llm.selectModel($('models').value); showModels() }
-$('efforts').onchange = () => kernel.llm.selectEffort($('efforts').value)
-kernel.llm.onChange(showModels)
+$('models').onchange = () => { kernel.llm.choose({ model: $('models').value }); showModels() }
+$('efforts').onchange = () => kernel.llm.choose({ effort: $('efforts').value })
 
 // --- start
 
 $('ideas').append(...IDEAS.map(text => element('li', {}, element('button', { type: 'button', textContent: text, onclick: () => submit(text) }))))
-kernel.route.onChange(openChat)
+addEventListener('hashchange', openChat)
 await openChat()
+addEventListener('account', showModels)
 showModels()
 kernel.ready()
 
