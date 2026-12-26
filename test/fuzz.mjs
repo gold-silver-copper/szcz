@@ -97,6 +97,8 @@ const HUNG = Symbol('hung')
 const within = (ms, work) => Promise.race([work.catch(error => ({ error })), new Promise(resolve => setTimeout(resolve, ms, HUNG))])
 const agent = page => page.frameLocator('#stage iframe:not(.waiting)')
 
+let original
+
 async function createWorld(server) {
   const home = await mkdtemp(join(tmpdir(), 'szcz-fuzz-'))
   const world = { page: null }
@@ -191,21 +193,30 @@ async function createWorld(server) {
   await world.restart()
   await world.visit()
   await world.talk()
+  original ??= await world.source()
   return world
 }
 
 // --- the run
 
 const server = await serve({ hurry: true })
-const report = { browser: name, seed, trials, rejected: 0, live: 0, froze: 0, machine: 0, levels: { 0: 0, 1: 0, 2: 0, 3: 0, lost: 0 }, notable: [], refused: [] }
+const report = { browser: name, seed, trials, rejected: 0, live: 0, froze: 0, machine: 0, levels: { 0: 0, 1: 0, 2: 0, 3: 0, lost: 0 }, notable: [], refused: [], stalled: [] }
 
-async function run(world, what, changes) {
+async function run(world, what, changes, again = false) {
+  const source = await world.source()
+  const earlier = Object.keys(source).filter(path => source[path] !== original[path]) // damage it already had
+  const began = Date.now()
   const outcome = await world.apply(changes)
+  const details = { what, ms: Date.now() - began, earlier, changes }
   if (outcome.error) throw outcome.error // it was not damaged, so there is nothing to learn
-  if (outcome.problem) report.rejected++
-  if (/hold a conversation/.test(outcome.problem)) report.refused.push({ what, problem: outcome.problem, changes })
-  else if (outcome === HUNG) { report.froze++; report.refused.push({ what, problem: 'froze', changes }) }
+  if (outcome === HUNG && !again && (await world.recover()).level === 0) {
+    report.stalled.push(details) // by its own doing, or by chance? Only the second try counts.
+    return run(world, what, changes, true)
+  }
+  if (outcome === HUNG) report.froze++
+  else if (outcome.problem) report.rejected++
   else report.live++
+  if (outcome === HUNG || outcome.problem?.startsWith('In the rehearsal:')) report.refused.push({ ...details, problem: outcome.problem ?? 'froze' })
   if (outcome.problem === undefined) await new Promise(resolve => setTimeout(resolve, 600)) // let delayed trouble happen
   const { level, tried } = await world.recover()
   report.levels[level]++
@@ -248,8 +259,8 @@ await Promise.all(Array.from({ length: WORLDS }, async () => {
 
 await mkdir('shots', { recursive: true })
 await writeFile(`shots/fuzz-${name}.json`, JSON.stringify(report, null, 1))
-const { notable, refused, ...summary } = report
-summary.refusedByRehearsal = refused.length
+const { notable, refused, stalled, ...summary } = report
+Object.assign(summary, { refusedByRehearsal: refused.length, stalled: stalled.length })
 console.log(JSON.stringify({ ...summary, seconds: Math.round((Date.now() - began) / 1000) }))
 for (const { what, level, rejected, tried } of notable) console.log(`  ${level}  ${what}${rejected ? ` (rejected: ${rejected.split('\n')[0]})` : ''}  ${tried.at(-1)}`)
 process.exit(report.levels.lost || report.machine > 2 + trials / 50 ? 1 : 0)

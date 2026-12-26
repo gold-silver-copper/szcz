@@ -139,7 +139,7 @@ async function check() {
     const box = [...frame.el.contentDocument.querySelectorAll('textarea, input, [contenteditable]')].find(usable)
     if (!box) return 'There is no visible text box left, so nobody could talk to you any more'
     const deaf = await rehearse(frame.play, frame.el, box, ANSWER_MS)
-    if (frame.errors.length || deaf) return [...frame.errors, deaf].filter(Boolean).join('\n')
+    if (frame.errors.length || deaf) return ['In the rehearsal:', ...frame.errors, deaf].filter(Boolean).join('\n')
     tested = work
     return null
   } finally { closeFrame(frame) }
