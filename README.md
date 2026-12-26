@@ -35,7 +35,7 @@ OpenAI lets open-source apps use a plan only from the user's own computer: it se
 - `seed/` is the agent as shipped: interface, loop, model formats, tools and prompt. On your first visit it is copied to IndexedDB, and from then on that copy is yours.
 - The service worker serves the copy at `vfs/`, so ordinary `import` works on files the agent just wrote.
 
-Edits go to a work tree. To go live, a version has to start in a hidden frame without errors and still have a visible text box. If it then fails to start for real, the kernel goes back one version. **Versions** restores, exports, imports and resets. If a version freezes the page, add `?safe` to the address: nothing runs until you pick another. **Erase everything** is the last way out.
+Edits go to a work tree. To go live, a version has to start in a hidden frame without errors and hold a short conversation there, with the kernel playing the model. If it then fails to start for real, the kernel goes back one version. **Versions** restores, exports, imports and resets. If a version freezes the page, add `?safe` to the address: nothing runs until you pick another. **Erase everything** is the last way out.
 
 ## Security
 

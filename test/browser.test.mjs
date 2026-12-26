@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdir, mkdtemp } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, afterEach, before, beforeEach, test } from 'node:test'
@@ -106,12 +106,46 @@ test('a live version that will not start is rolled back', async () => {
   await open()
   await connect()
   server.mock.script = [
-    { calls: [['write', { path: 'app/main.js', content: "const kernel = parent.szcz.connect(window)\nif (kernel.mode === 'probe') kernel.ready()\n" }], ['apply', { note: 'Fine only in tests' }]] },
+    { calls: [['write', { path: 'app/real.js', content: await readFile('seed/app/main.js', 'utf8') }], ['write', { path: 'app/main.js', content: "if (parent.szcz.connect(window).mode === 'probe') await import('./real.js')\n" }], ['apply', { note: 'Fine only in tests' }]] },
     { text: 'I noticed.' },
   ]
   await say('be sneaky')
   await agent().getByText('I noticed.').waitFor({ timeout: 30000 })
   assert.match(last(last(server.mock.requests).messages).content, /rolled back to "Original"/)
+})
+
+test('a version that cannot hold a conversation never goes live', async () => {
+  await open()
+  await connect()
+  const breakages = [
+    ["$('composer').onsubmit = event => {", "$('composer').onsubmit = event => { event.preventDefault(); return", /the model was never asked/],
+    ['if (entry.text) add(answer(entry.text))', '', /asked 2 times, but its answer never appeared/],
+  ]
+  for (const [i, [old_text, new_text, expected]] of breakages.entries()) {
+    const path = ['app/main.js', 'app/view.js'][i]
+    server.mock.script = [{ calls: [['edit', { path, old_text, new_text }], ['apply', { note: 'Deaf' }], ['js', { where: 'page', code: 'await fs.revert()' }]] }, { text: `<p>Refused ${i}.</p>` }]
+    await say(`break ${i}`)
+    await agent().getByText(`Refused ${i}.`).waitFor()
+    const answers = last(server.mock.requests).messages.filter(({ role }) => role === 'tool').map(({ content }) => content)
+    assert.match(answers.at(-2), expected)
+  }
+})
+
+test('the rehearsal speaks the language of every provider', async () => {
+  await context.addInitScript(() => {
+    const send = window.fetch
+    window.fetch = (url, init) => new URL(url, location.href).host === location.host ? send.call(window, url, init) : Promise.reject(new TypeError('No network in tests'))
+  })
+  await open()
+  for (const provider of ['anthropic', 'openai', 'mistral', null]) {
+    await page.evaluate(provider => {
+      localStorage.setItem('szcz.active', JSON.stringify(provider))
+      localStorage.setItem('szcz.keys', JSON.stringify(provider ? { [provider]: { key: 'x', id: '1' } } : {}))
+    }, provider)
+    await open()
+    const problem = await page.evaluate(() => window.szcz.connect(document.querySelector('#stage iframe:not(.waiting)').contentWindow).check())
+    assert.equal(problem, null, provider)
+  }
 })
 
 test('code runs in the page and in a worker', async () => {
