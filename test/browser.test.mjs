@@ -131,6 +131,22 @@ test('a version that cannot hold a conversation never goes live', async () => {
   }
 })
 
+test('a test start that never finished is reported', async () => {
+  await open()
+  await connect()
+  server.mock.script = [
+    { calls: [['edit', { path: 'app/main.js', old_text: '\nkernel.ready()\n', new_text: '\nawait new Promise(() => {})\n' }], ['apply', { note: 'Stuck' }]] },
+    { text: 'I see.' },
+  ]
+  await say('get stuck')
+  await page.locator('#stage iframe.waiting').waitFor({ state: 'attached' })
+  await page.reload()
+  await page.getByText('never finished its test').waitFor()
+  await say('go on')
+  await agent().getByText('I see.').waitFor()
+  assert.match(JSON.stringify(last(server.mock.requests).messages), /last test start never finished/)
+})
+
 test('the rehearsal speaks the language of every provider', async () => {
   await context.addInitScript(() => {
     const send = window.fetch

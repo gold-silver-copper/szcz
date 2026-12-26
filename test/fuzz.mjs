@@ -105,14 +105,19 @@ async function createWorld(server) {
   let context
   let said = 0
 
-  /** Quits the browser the hard way, which is all that helps when a page is frozen, and starts it again. */
-  world.restart = async () => {
+  world.kill = () => {
     if (context) try {
       for (const pid of String(execFileSync('pgrep', ['-f', home])).trim().split('\n')) {
         // The whole group: a frozen page can outlive its browser.
         try { process.kill(-Number(execFileSync('ps', ['-o', 'pgid=', '-p', pid])), 'SIGKILL') } catch {}
       }
     } catch {} // it was gone already
+  }
+  world.end = () => { world.over = true; world.kill() }
+  /** Quits the browser the hard way, which is all that helps when a page is frozen, and starts it again. */
+  world.restart = async () => {
+    world.kill()
+    if (world.over) throw new Error('This world is over')
     await new Promise(resolve => setTimeout(resolve, 500))
     context = await playwright[name].launchPersistentContext(home, { viewport: { width: 900, height: 700 } })
     context.setDefaultTimeout(6000)
@@ -178,29 +183,17 @@ async function createWorld(server) {
     return { level: 'lost', tried }
   }
   /** Puts changed files live, as the agent's own tools do. */
-  world.apply = (changes, keep = true) => within(20000, world.page.evaluate(async ({ changes, keep }) => {
+  world.apply = changes => within(20000, world.page.evaluate(async changes => {
     const kernel = window.szcz.connect(document.querySelector('#stage iframe:not(.waiting)').contentWindow)
     for (const [path, text] of Object.entries(changes)) await kernel.fs.write(path, text)
     const problem = await kernel.check()
-    if (problem || !keep) { await kernel.fs.revert(); return problem ? { problem } : {} }
+    if (problem) { await kernel.fs.revert(); return { problem } }
     await kernel.commit('Damaged')
     return {}
-  }, { changes, keep }))
-  /** Chromium can say which line a frozen page is at. Returns a function that asks. */
-  world.watch = async () => {
-    if (name !== 'chromium') return null
-    const session = await context.newCDPSession(world.page)
-    const paused = new Promise(resolve => session.once('Debugger.paused', resolve))
-    await session.send('Debugger.enable')
-    return async frozen => {
-      if (!frozen) { await session.detach(); return }
-      session.send('Debugger.pause').catch(() => {})
-      const found = await within(5000, paused)
-      return found === HUNG ? 'not in JavaScript' : found.callFrames?.slice(0, 8).map(({ functionName, url, location }) => `${functionName || '?'} ${url.split('/szcz/').at(-1)}:${location.lineNumber + 1}`)
-    }
-  }
+  }, changes))
   world.source = () => within(8000, world.page.evaluate(async () => {
     const kernel = window.szcz.connect(document.querySelector('#stage iframe:not(.waiting)').contentWindow)
+    await kernel.fs.revert() // a frozen round leaves its draft behind
     return Object.fromEntries(await Promise.all((await kernel.fs.list()).map(async path => [path, await kernel.fs.read(path)])))
   })).then(found => { if (found === HUNG || found.error) throw new Error('The source cannot be read'); return found })
   await world.restart()
@@ -213,31 +206,16 @@ async function createWorld(server) {
 // --- the run
 
 const server = await serve({ hurry: true })
-const report = { browser: name, seed, trials, rejected: 0, live: 0, froze: 0, machine: 0, levels: { 0: 0, 1: 0, 2: 0, 3: 0, lost: 0 }, notable: [], refused: [], stalled: [] }
+const report = { browser: name, seed, trials, rejected: 0, live: 0, froze: 0, machine: 0, levels: { 0: 0, 1: 0, 2: 0, 3: 0, lost: 0 }, notable: [], refused: [] }
 
-async function run(world, what, changes, again = false) {
+async function run(world, what, changes) {
   const source = await world.source()
-  const earlier = Object.fromEntries(Object.entries(source).filter(([path, text]) => text !== original[path])) // damage it already had
+  const earlier = Object.keys(source).filter(path => source[path] !== original[path]) // damage it already had
   const began = Date.now()
-  const stuckAt = again ? await world.watch() : null
   const outcome = await world.apply(changes)
-  const details = { what, ms: Date.now() - began, earlier, changes, stuck: await stuckAt?.(outcome === HUNG) }
+  const details = { what, ms: Date.now() - began, earlier, changes }
   if (outcome.error) throw outcome.error // it was not damaged, so there is nothing to learn
-  if (outcome === HUNG && !again && (await world.recover()).level === 0) {
-    report.stalled.push(details) // by its own doing, or by chance? Only the second try counts.
-    return run(world, what, changes, true)
-  }
-  if (outcome === HUNG) {
-    report.froze++
-    if (Object.keys(earlier).length) { // which of the two does it?
-      const verdict = found => found === HUNG ? 'froze' : found.problem ?? found.error?.message ?? 'fine'
-      await world.recover()
-      details.earlierAlone = verdict(await world.apply({}, false))
-      await world.recover()
-      await world.reset()
-      details.changesAlone = verdict(await world.apply(changes, false))
-    }
-  }
+  if (outcome === HUNG) report.froze++
   else if (outcome.problem) report.rejected++
   else report.live++
   if (outcome === HUNG || outcome.problem?.startsWith('In the rehearsal:')) report.refused.push({ ...details, problem: outcome.problem ?? 'froze' })
@@ -272,19 +250,21 @@ await Promise.all(Array.from({ length: WORLDS }, async () => {
   const fresh = async () => { for (let left = 3; ; left--) try { return await createWorld(server) } catch (error) { if (!left) throw error } }
   let world = await fresh()
   while (jobs.length) {
-    // One that is lost, or that broke the machine itself, is left behind.
-    try { if (await jobs.shift()(world) === 'lost') world = await fresh() } catch (error) {
+    // One that is lost, stuck, or that broke the machine itself, is left behind.
+    const result = await within(240000, jobs.shift()(world))
+    if (result === HUNG || result?.error) {
       report.machine++
-      console.log('machine:', error.message.split('\n')[0])
-      world = await fresh()
-    }
+      console.log('machine:', result === HUNG ? 'a round took too long' : result.error.message.split('\n')[0])
+    } else if (result !== 'lost') continue
+    world.end()
+    world = await fresh()
   }
 }))
 
 await mkdir('shots', { recursive: true })
 await writeFile(`shots/fuzz-${name}.json`, JSON.stringify(report, null, 1))
-const { notable, refused, stalled, ...summary } = report
-Object.assign(summary, { refusedByRehearsal: refused.length, stalled: stalled.length })
+const { notable, refused, ...summary } = report
+summary.refusedByRehearsal = refused.length
 console.log(JSON.stringify({ ...summary, seconds: Math.round((Date.now() - began) / 1000) }))
 for (const { what, level, rejected, tried } of notable) console.log(`  ${level}  ${what}${rejected ? ` (rejected: ${rejected.split('\n')[0]})` : ''}  ${tried.at(-1)}`)
 process.exit(report.levels.lost || report.machine > 2 + trials / 50 ? 1 : 0)

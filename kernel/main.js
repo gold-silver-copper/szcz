@@ -125,10 +125,14 @@ function show(frame) {
   if (!document.querySelector('dialog')) focusAgent()
 }
 
+// Stays behind if a test start freezes the page, which nothing on the page can survive.
+const TESTING = 'szcz.testing'
+
 async function check() {
   tested = null
   const work = await store.tree('work')
   if (!work.has('app/index.html')) return 'app/index.html is missing'
+  try { localStorage.setItem(TESTING, '1') } catch {} // it may be full
   const frame = openFrame('probe')
   try {
     const started = await Promise.race([frame.ready.then(() => true), frame.failed.then(() => sleep(300)), sleep(PROBE_MS)])
@@ -142,7 +146,7 @@ async function check() {
     if (frame.errors.length || deaf) return ['In the rehearsal:', ...frame.errors, deaf].filter(Boolean).join('\n')
     tested = work
     return null
-  } finally { closeFrame(frame) }
+  } finally { closeFrame(frame); localStorage.removeItem(TESTING) }
 }
 
 let boots = 0
@@ -188,6 +192,7 @@ async function latestSeed() {
 async function replace(change) {
   boots++
   await change()
+  localStorage.removeItem(TESTING)
   location.reload()
 }
 
@@ -255,6 +260,11 @@ async function start() {
     return versionsPanel(panelActions)
   }
   if (!await store.tree('live')) await store.plant('Original', await latestSeed())
+  if (localStorage.getItem(TESTING)) {
+    localStorage.removeItem(TESTING)
+    notice = 'The last test start never finished: the changed code froze the page, or the page was closed. It did not go live, and is still in the work tree. Look for an endless loop before you apply it again, or call kernel.fs.revert().'
+    toast('The last change never finished its test, so it did not go live.')
+  }
   await boot()
   if (accounts.event?.kind === 'new') welcome()
   else if (accounts.event?.kind === 'error') signInPanel(accounts, accounts.event.message)
