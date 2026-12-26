@@ -1,9 +1,9 @@
 import * as store from './store.js'
-import { guessProvider } from './accounts.js'
+import { guessProvider, PROVIDERS } from './accounts.js'
 
 export function h(tag, props = {}, ...children) {
   const node = Object.assign(document.createElement(tag), props)
-  node.append(...children.flat().filter(child => child != null && child !== false))
+  node.append(...children.flat().filter(child => child != null && child !== false && child !== 0))
   return node
 }
 
@@ -42,39 +42,56 @@ export function signInPanel(accounts, message = '') {
     : [h('p', {}, 'OpenAI only lets apps on your own computer use a ChatGPT plan. With ', h('a', { href: 'https://nodejs.org', target: '_blank', rel: 'noopener', textContent: 'Node.js' }), ' installed, run this and szcz opens with a one-click sign-in:'),
        h('pre', { textContent: 'npx github:gold-silver-copper/szcz' })]
 
+  // What is connected already, to switch between without signing in again.
+  const connected = [
+    ...accounts.hasPlan() ? [{ label: 'ChatGPT plan', active: status.provider === 'chatgpt', use: () => accounts.use('chatgpt'), end: ['Sign out', async () => {
+      if (!await accounts.signOutChatGPT()) toast('Signed out here, but OpenAI did not confirm it. You can disconnect szcz in ChatGPT settings.')
+    }] }] : [],
+    ...accounts.saved().map(({ name, label, active }) => ({ label, active, use: () => accounts.use(name), end: ['Remove', () => accounts.forget(name)] })),
+  ].map(({ label, active, use, end: [word, end] }) => h('li', {}, h('b', { textContent: label }), ' ',
+    active ? 'in use' : h('button', { type: 'button', textContent: 'Use', ariaLabel: `Use ${label}`, onclick: () => { use(); box.close() } }), ' ',
+    h('button', { type: 'button', textContent: word, ariaLabel: `${word} ${label}`, onclick: async () => { box.close(); await end() } })))
+
+  const provider = h('select', { id: 'provider' }, Object.entries(PROVIDERS).filter(([, { keys }]) => keys).map(([name, { label }]) => new Option(label, name)))
   const key = h('input', { type: 'password', id: 'key', autocomplete: 'off', required: true })
+  const getKey = h('a', { target: '_blank', rel: 'noopener' })
+  const connect = h('button', {})
+  const showProvider = () => {
+    const { label, keys } = PROVIDERS[provider.value]
+    getKey.href = keys
+    getKey.textContent = `Get a ${label} key`
+    connect.textContent = `Connect ${label}`
+  }
+  provider.onchange = showProvider
+  key.oninput = () => { provider.value = guessProvider(key.value.trim()) ?? provider.value; showProvider() }
+  showProvider()
   const base = h('input', { id: 'base', type: 'url', placeholder: 'http://localhost:11434/v1', required: true })
   const baseKey = h('input', { id: 'base-key', type: 'password', placeholder: 'if it needs one', autocomplete: 'off' })
 
-  const box = dialog(status.signedIn ? status.label : 'Pick what powers szcz',
+  const box = dialog('What powers szcz',
     error,
-    status.signedIn && h('div', {}, h('button', {
-      type: 'button', textContent: 'Sign out',
-      onclick: async () => {
-        box.close()
-        if (!await accounts.signOut()) toast('Signed out here, but OpenAI did not confirm it. You can disconnect szcz in ChatGPT settings.')
-      },
-    })),
+    connected.length && h('ul', { id: 'connected' }, connected),
     h('section', {}, h('h3', { textContent: 'ChatGPT Plus or Pro' }), h('p', { textContent: 'Uses the plan you already pay for. No API key.' }), chatgpt),
-    h('section', {}, h('h3', { textContent: 'Gemini, Claude or OpenAI key' }),
-      h('p', {}, 'Google gives out ', h('a', { href: 'https://aistudio.google.com/apikey', target: '_blank', rel: 'noopener', textContent: 'Gemini keys' }), ' with a free tier. Claude and Gemini subscriptions can’t be used by other apps, so those need a key.'),
+    h('section', {}, h('h3', { textContent: 'API key' }),
       h('form', { onsubmit: event => {
         event.preventDefault()
-        const value = key.value.trim()
+        const { label } = PROVIDERS[provider.value]
+        connect.textContent = `Asking ${label}…`
         attempt(async () => {
-          const provider = guessProvider(value)
-          if (!provider) throw new Error('That does not look like a Gemini, Claude, OpenAI or OpenRouter key.')
-          await accounts.useKey(provider, value)
-        })
-      } }, h('label', {}, 'API key: ', key), ' ', h('button', { textContent: 'Use key' }))),
+          await accounts.useKey(provider.value, key.value.trim())
+          toast(`Connected to ${label}.`)
+        }).finally(showProvider)
+      } },
+        h('p', {}, h('label', {}, 'Provider: ', provider), ' ', getKey),
+        h('p', {}, h('label', {}, 'Key: ', key), ' ', connect)),
+      h('p', { textContent: 'Gemini has a free tier. Claude and Gemini subscriptions can’t be used by other apps, so those need a key. Keys are saved in this browser, and the agent runs code in this page, so use one with a spending limit.' })),
     h('section', {}, h('h3', { textContent: 'Everything else' }),
-      h('button', { type: 'button', textContent: 'Sign in with OpenRouter', onclick: () => accounts.startOpenRouter() }),
+      h('p', {}, h('button', { type: 'button', textContent: 'Sign in with OpenRouter', onclick: () => accounts.startOpenRouter() }), ' One account for hundreds of models, some of them free.'),
       h('details', {}, h('summary', { textContent: 'Ollama, llama.cpp or another endpoint' }),
         h('form', { onsubmit: event => {
           event.preventDefault()
           attempt(() => accounts.useKey('custom', baseKey.value.trim(), base.value.trim().replace(/\/+$/, '')))
-        } }, h('p', {}, h('label', {}, 'Address: ', base)), h('p', {}, h('label', {}, 'Key: ', baseKey)), h('button', { textContent: 'Connect' })))),
-    h('p', { textContent: 'API keys are saved in this browser. The agent runs code in this page, so use a key with a spending limit.' }))
+        } }, h('p', {}, h('label', {}, 'Address: ', base)), h('p', {}, h('label', {}, 'Key: ', baseKey)), h('button', { textContent: 'Connect' })))))
 }
 
 export function welcome() {

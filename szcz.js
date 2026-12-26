@@ -19,6 +19,8 @@ const PORT = 4747 // fixed: the browser keeps chats and versions per address
 const ROOT = fileURLToPath(new URL('.', import.meta.url))
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json' }
 const RELAY = { 'GET /local/openai/models': '/models', 'POST /local/openai/responses': '/responses' }
+// With the page's own key: OpenAI does not let pages read why it refused one.
+const KEY_RELAY = { 'GET /local/openai-key/models': '/models', 'POST /local/openai-key/responses': '/responses' }
 const REFRESH_EARLY = 5 * 60 * 1000
 const ATTEMPT_MS = 15 * 60 * 1000
 
@@ -84,18 +86,18 @@ export async function serve({ port = PORT, directory = configDirectory(), reques
     return { kind: isNew ? 'new' : 'ok' }
   }
 
-  async function relay(incoming, response, path) {
-    if (!state.session) return json(response, 401, { error: { message: 'You are signed out of ChatGPT. Sign in again.', code: 'signed_out' } })
+  async function relay(incoming, response, path, key) {
+    if (!key && !state.session) return json(response, 401, { error: { message: 'You are signed out of ChatGPT. Sign in again.', code: 'signed_out' } })
     const body = incoming.method === 'POST' ? await readAll(incoming) : undefined
     const gone = new AbortController()
     response.on('close', () => gone.abort())
     const send = () => request(siwc.RESOURCE + path, {
       method: incoming.method, body, signal: gone.signal,
-      headers: { authorization: `Bearer ${state.session.accessToken}`, ...body && { 'content-type': 'application/json' } },
+      headers: { authorization: key ?? `Bearer ${state.session.accessToken}`, ...body && { 'content-type': 'application/json' } },
     })
-    if (state.session.expiresAt - Date.now() < REFRESH_EARLY) await renew()
+    if (!key && state.session.expiresAt - Date.now() < REFRESH_EARLY) await renew()
     let answer = await send()
-    if (answer.status === 401 && state.session) { await answer.body?.cancel(); await renew(); answer = await send() }
+    if (answer.status === 401 && !key && state.session) { await answer.body?.cancel(); await renew(); answer = await send() }
     response.writeHead(answer.status, { 'content-type': answer.headers.get('content-type') ?? 'application/json', 'cache-control': 'no-store' })
     if (answer.body) await pipeline(Readable.fromWeb(answer.body), response)
     else response.end()
@@ -129,6 +131,7 @@ export async function serve({ port = PORT, directory = configDirectory(), reques
         return json(response, 200, { confirmed: !old || await siwc.revoke(old, request) })
       }
       if (RELAY[route]) return relay(incoming, response, RELAY[route])
+      if (KEY_RELAY[route]) return relay(incoming, response, KEY_RELAY[route], incoming.headers.authorization ?? 'Bearer none')
       return response.writeHead(404).end()
     }
     const path = url.pathname === '/' ? 'index.html' : decodeURIComponent(url.pathname.slice(1))

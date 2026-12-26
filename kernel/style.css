@@ -33,7 +33,10 @@ dialog li { padding: .25rem 0; }
 dialog time { color: var(--grey); font-size: .85rem; }
 dialog a { color: var(--fox); text-underline-offset: .2em; }
 dialog pre { padding: .7rem .9rem; border-radius: 8px; background: var(--page); font: .85rem ui-monospace, Menlo, Consolas, monospace; user-select: all; white-space: pre-wrap; }
-dialog button, dialog input { font: inherit; font-size: .9rem; color: inherit; padding: .35rem .8rem; border: 1px solid var(--line); border-radius: 8px; background: var(--page); }
+dialog ul { list-style: none; margin: 0; padding: 0; }
+dialog ul b { display: inline-block; min-width: 9rem; }
+dialog input[type=password] { width: min(18rem, 60vw); }
+dialog button, dialog input, dialog select { font: inherit; font-size: .9rem; color: inherit; padding: .35rem .8rem; border: 1px solid var(--line); border-radius: 8px; background: var(--page); }
 dialog button { cursor: pointer; }
 dialog button:hover { border-color: var(--fox); }
 [role=alert] { color: light-dark(#b3261e, #ff8f84); }

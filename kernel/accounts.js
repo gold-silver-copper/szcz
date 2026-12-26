@@ -1,20 +1,28 @@
 import * as siwc from './siwc.js'
 
+// `keys` is where to get a key, `starts` how it looks. All of these let web pages call them.
 export const PROVIDERS = {
   chatgpt: { label: 'ChatGPT plan', wire: 'responses', base: './local/openai' },
-  openai: { label: 'OpenAI key', wire: 'responses', base: 'https://api.openai.com/v1' },
-  anthropic: { label: 'Claude key', wire: 'messages', base: 'https://api.anthropic.com/v1' },
-  gemini: { label: 'Gemini key', wire: 'chat', base: 'https://generativelanguage.googleapis.com/v1beta/openai' },
-  openrouter: { label: 'OpenRouter', wire: 'chat', base: 'https://openrouter.ai/api/v1' },
-  custom: { label: 'Custom endpoint', wire: 'chat' },
+  anthropic: { label: 'Claude', wire: 'messages', base: 'https://api.anthropic.com/v1', keys: 'https://platform.claude.com/settings/keys', starts: /^sk-ant-/ },
+  openai: { label: 'OpenAI', wire: 'responses', base: 'https://api.openai.com/v1', keys: 'https://platform.openai.com/api-keys', starts: /^sk-(proj|svcacct|admin)-/ },
+  gemini: { label: 'Gemini', wire: 'chat', base: 'https://generativelanguage.googleapis.com/v1beta/openai', keys: 'https://aistudio.google.com/apikey', starts: /^(AIza|AQ\.)/ },
+  openrouter: { label: 'OpenRouter', wire: 'chat', base: 'https://openrouter.ai/api/v1', keys: 'https://openrouter.ai/settings/keys', starts: /^sk-or-/ },
+  deepseek: { label: 'DeepSeek', wire: 'chat', base: 'https://api.deepseek.com/v1', keys: 'https://platform.deepseek.com/api_keys' },
+  groq: { label: 'Groq', wire: 'chat', base: 'https://api.groq.com/openai/v1', keys: 'https://console.groq.com/keys', starts: /^gsk_/ },
+  mistral: { label: 'Mistral', wire: 'chat', base: 'https://api.mistral.ai/v1', keys: 'https://console.mistral.ai/api-keys' },
+  xai: { label: 'Grok', wire: 'chat', base: 'https://api.x.ai/v1', keys: 'https://console.x.ai', starts: /^xai-/ },
+  together: { label: 'Together', wire: 'chat', base: 'https://api.together.xyz/v1', keys: 'https://api.together.ai/settings/api-keys', starts: /^tgp_/ },
+  custom: { label: 'Own endpoint', wire: 'chat' },
 }
 
-export function guessProvider(key) {
-  if (key.startsWith('sk-ant-')) return 'anthropic'
-  if (key.startsWith('sk-or-')) return 'openrouter'
-  if (key.startsWith('sk-')) return 'openai'
-  if (/^(AIza|AQ\.)/.test(key)) return 'gemini'
-  return null
+/** Only when the key leaves no doubt. */
+export const guessProvider = key => Object.keys(PROVIDERS).find(name => PROVIDERS[name].starts?.test(key)) ?? null
+
+/** Every provider wraps its errors in its own way. */
+export function reason(body) {
+  const { error, detail, message } = [body].flat()[0] ?? {}
+  const found = error?.message ?? error ?? detail ?? message
+  return found && (typeof found === 'string' ? found : JSON.stringify(found))
 }
 
 const ENDPOINT = { responses: '/responses', chat: '/chat/completions', messages: '/messages' }
@@ -64,9 +72,17 @@ export async function createAccounts(onChange) {
 
   async function call(path, init = {}) {
     if (!status().signedIn) throw new Error('Not signed in')
-    const base = credential().base ?? PROVIDERS[provider()].base
     const name = provider()
-    const response = await send(base + path, { ...init, headers: { ...init.headers, ...headers() } })
+    // OpenAI lets pages read its answers but not its refusals, so a local copy passes them along.
+    const relayed = name === 'openai' && local
+    const base = relayed ? './local/openai-key' : credential().base ?? PROVIDERS[name].base
+    let response
+    try { response = await send(base + path, { ...init, headers: { ...init.headers, ...headers(), ...relayed && LOCAL } }) } catch (error) {
+      if (init.signal?.aborted) throw error
+      throw new Error(name === 'openai'
+        ? 'OpenAI refused, and does not let websites read why. Check that your key is allowed to use this model and that your account has credit.'
+        : `${PROVIDERS[name].label} could not be reached. ${name === 'custom' ? 'Check the address, that it is running, and that it allows requests from this page.' : 'Check your connection.'}`)
+    }
     if (name === 'chatgpt' && !response.ok) {
       await askLocal()
       if (!local?.signedIn) { write('active', null); changed() }
@@ -79,7 +95,7 @@ export async function createAccounts(onChange) {
     const name = provider()
     modelCache ??= call('/models' + (name === 'anthropic' ? '?limit=100' : '')).then(async response => {
       const body = await response.json().catch(() => ({}))
-      if (!response.ok) throw new Error(body.error?.message ?? body.detail ?? `The model list failed (${response.status})`)
+      if (!response.ok) throw new Error(`${PROVIDERS[name].label} said: ${reason(body) ?? `error ${response.status}`}`)
       return listModels(name, body)
     })
     const pending = modelCache
@@ -106,34 +122,36 @@ export async function createAccounts(onChange) {
       try {
         if (name === 'openrouter') { // its model list is public, so it proves nothing
           const response = await call('/key')
-          if (!response.ok) throw new Error('OpenRouter did not accept that key')
+          if (!response.ok) throw new Error(`OpenRouter said: ${reason(await response.json().catch(() => null)) ?? response.status}`)
         }
-        await models()
+        if (!(await models()).models.length) throw new Error(`${PROVIDERS[name].label} accepted the key, but offers it no models that can chat.`)
       } catch (error) {
         write('keys', before[0]); write('active', before[1]); modelCache = null
         throw error
       }
       changed()
     },
+    /** The keys saved in this browser. */
+    saved: () => Object.keys(read('keys', {})).map(name => ({ name, label: PROVIDERS[name].label, active: name === provider() })),
+    use(name) { write('active', name); changed() },
+    forget(name) {
+      const { [name]: _, ...keys } = read('keys', {})
+      write('keys', keys)
+      if (name === provider()) write('active', null)
+      changed()
+    },
+    /** Whether a ChatGPT plan is signed in, even if a key is in use now. */
+    hasPlan: () => Boolean(local?.signedIn),
     /** The ChatGPT accounts used on this computer, or null where plans cannot be used. */
     chatgpt: () => local?.accounts ?? null,
     /** How the sign-in that led to this page load went, if one did. */
     event,
-    /** Whether the sign-out also reached the provider. */
-    async signOut() {
-      const name = provider()
-      let confirmed = true
-      if (name === 'chatgpt') {
-        confirmed = (await (await send('./local/signout', { method: 'POST', headers: LOCAL })).json()).confirmed
-        await askLocal()
-        write('active', null)
-        changed()
-      } else {
-        const { [name]: _, ...keys } = read('keys', {})
-        write('keys', keys)
-        write('active', null)
-        changed()
-      }
+    /** Whether the sign-out also reached OpenAI. */
+    async signOutChatGPT() {
+      const { confirmed } = await (await send('./local/signout', { method: 'POST', headers: LOCAL })).json()
+      await askLocal()
+      if (provider() === 'chatgpt') write('active', null)
+      changed()
       return confirmed
     },
     async startOpenRouter() {
@@ -169,7 +187,7 @@ export function listModels(provider, body) {
     const efforts = LEVELS.filter(level => model.supported_reasoning_levels?.some(({ effort }) => effort === level))
     return { id: model.slug, label: model.display_name, context: model.context_window, efforts, effort: efforts.includes(model.default_reasoning_level) ? model.default_reasoning_level : efforts[0] }
   })
-  const data = body.data ?? []
+  const data = [body.data ?? body].flat().filter(model => model?.id)
   const plain = (list, more = () => ({})) => list.map(model => ({ id: model.id, label: model.display_name ?? model.name ?? model.id, ...more(model) }))
   if (provider === 'openai') {
     return plain(data.filter(({ id }) => /^(gpt-|o\d)/.test(id) && !/audio|realtime|image|transcribe|tts|search|instruct|live/.test(id)).sort((a, b) => b.created - a.created), ({ id }) => /^(o\d|gpt-([5-9]|\d\d))/.test(id) ? USUAL : {})
@@ -191,11 +209,13 @@ export function listModels(provider, body) {
       return { context, efforts, effort: efforts.includes('high') ? 'high' : efforts[0] }
     })
   }
-  return plain(data)
+  // The rest name the same things differently, and mix in models that cannot chat.
+  return plain(data.filter(({ id, type, capabilities }) => !/whisper|tts|guard|embed|image|imagine|video|moderation|ocr|transcri|rerank|orpheus/i.test(id) && (type ?? 'chat').match(/chat|language|model|base/) && capabilities?.function_calling !== false),
+    model => ({ context: model.context_length ?? model.context_window ?? model.max_context_length }))
 }
 
 export function pickModel(provider, list) {
   const find = pattern => list.find(model => pattern.test(model.id))?.id
-  const preferred = { gemini: () => find(/^gemini-flash-latest$/) ?? find(/flash/), anthropic: () => find(/sonnet/) }[provider]?.()
+  const preferred = { gemini: () => find(/^gemini-flash-latest$/) ?? find(/flash/), anthropic: () => find(/sonnet/), mistral: () => find(/^mistral-(large|medium)-latest$/), xai: () => find(/^grok-\d/) }[provider]?.()
   return preferred ?? list[0]?.id ?? null
 }

@@ -29,7 +29,7 @@ export async function serve() {
 }
 
 async function answer(mock, request, response, url) {
-  if (url.pathname.endsWith('/models')) return response.writeHead(200, { 'content-type': 'application/json' }).end('{"data":[{"id":"mock-1"}]}')
+  if (url.pathname.endsWith('/models')) return response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ data: [{ id: 'mock-1', context_length: mock.context }] }))
   let body = ''
   for await (const part of request) body += part
   mock.requests.push(JSON.parse(body))

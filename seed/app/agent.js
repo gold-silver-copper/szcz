@@ -1,4 +1,5 @@
 import { stream } from './ai.js'
+import { compact, isFull, measure, TOO_LONG, visible } from './compact.js'
 
 /** Gives every tool call a result, so an interrupted chat can go on. */
 export function repair(transcript) {
@@ -12,14 +13,24 @@ export function repair(transcript) {
  * and is saved as it grows. A tool may return `{ text, after }`: `after` replaces
  * this page, so everything is saved first and the next page resumes the chat.
  */
-export async function run({ chat, llm, model, effort, system, tools, context, signal, save, on, maxTurns = 60 }) {
+export async function run({ chat, llm, model, effort, window, system, tools, context, signal, save, on, maxTurns = 60 }) {
   chat.resume = false
   chat.transcript = repair(chat.transcript)
   await save() // first, so that a crash here cannot resume again and again
   const add = async entry => { chat.transcript.push(entry); on.entry?.(entry); await save() }
 
+  const overhead = measure(system + JSON.stringify(tools))
+  const shrink = async () => {
+    on.state?.('writing', 'a summary of the earlier messages')
+    const done = await compact({ chat, llm, model, window, signal })
+    if (done) { await save(); on.redraw?.() }
+    return done
+  }
+  let refused = false // the last request was too long
+
   for (let turn = 0; turn < maxTurns; turn++) {
     while (chat.queue.length) await add({ role: 'user', text: chat.queue.shift() })
+    if (isFull(chat.transcript, window, overhead)) await shrink()
     let message
     let partial = ''
     let thought = ''
@@ -27,7 +38,7 @@ export async function run({ chat, llm, model, effort, system, tools, context, si
     let [began, thoughtFor] = [performance.now(), 0]
     on.state?.('waiting')
     try {
-      for await (const part of stream({ llm, model, effort, system, tools, transcript: chat.transcript, signal })) {
+      for await (const part of stream({ llm, model, effort, system, tools, transcript: visible(chat.transcript), signal })) {
         if (part.message) message = part.message
         else if (part.thinking) { thought += part.thinking; on.state?.('thinking'); on.thinking?.(part.thinking) }
         else {
@@ -37,9 +48,14 @@ export async function run({ chat, llm, model, effort, system, tools, context, si
         }
       }
     } catch (error) {
+      if (!refused && !partial && TOO_LONG.test(`${error.code} ${error.message}`)) {
+        refused = true
+        if (await shrink()) continue
+      }
       if (partial) await add({ role: 'assistant', text: partial, calls: [] })
       throw error
     }
+    refused = false
     if (thought.trim()) message.thought = { text: thought.trim(), ms: Math.round(thoughtFor || performance.now() - began) }
     await add(message)
     if (!message.calls.length) {
