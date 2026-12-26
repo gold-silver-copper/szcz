@@ -30,6 +30,18 @@ export async function serve({ hurry = false } = {}) {
   return { mock, origin: `http://127.0.0.1:${server.address().port}`, close: () => { server.closeAllConnections(); server.close() } }
 }
 
+/** The running agent: the only frame that is not waiting. */
+export const agentIn = page => page.frameLocator('#stage iframe:not(.waiting)')
+
+/** Signs the page in to the scripted model. */
+export async function connectTo(origin, page) {
+  await page.locator('#account:enabled').click()
+  await page.getByText('Ollama, llama.cpp or another endpoint').click()
+  await page.locator('#base').fill(`${origin}/mock/v1`)
+  await page.getByRole('button', { name: 'Connect', exact: true }).click()
+  await page.locator('dialog').waitFor({ state: 'detached' })
+}
+
 async function answer(mock, request, response, url) {
   if (url.pathname.endsWith('/models')) return response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ data: [{ id: 'mock-1', context_length: mock.context }] }))
   let body = ''

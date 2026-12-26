@@ -14,7 +14,7 @@ const base64url = bytes => btoa(String.fromCharCode(...bytes)).replaceAll('+', '
 export const random = () => base64url(crypto.getRandomValues(new Uint8Array(32)))
 export const challenge = async verifier => base64url(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))))
 
-export class SignInError extends Error {
+class SignInError extends Error {
   constructor(message, code) { super(message); this.code = code }
 }
 
@@ -70,7 +70,7 @@ export async function finish(pending, query, request = fetch) {
 const decode = text => Uint8Array.from(atob(text.replaceAll('-', '+').replaceAll('_', '/')), c => c.charCodeAt(0))
 const parse = text => JSON.parse(new TextDecoder().decode(decode(text)))
 
-export async function checkIdToken(token, { clientId, nonce }, request = fetch) {
+async function checkIdToken(token, { clientId, nonce }, request = fetch) {
   let claims, signed
   try {
     const [head, payload, signature] = token.split('.')

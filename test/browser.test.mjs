@@ -6,7 +6,7 @@ import { after, afterEach, before, beforeEach, test } from 'node:test'
 import playwright from 'playwright'
 import { serve as serveLocal } from '../szcz.js'
 import { playOpenAI } from './openai.mjs'
-import { serve } from './server.mjs'
+import { agentIn, connectTo, serve } from './server.mjs'
 
 const name = process.env.BROWSER ?? 'chromium'
 let server, browser, context, page
@@ -31,21 +31,13 @@ afterEach(async t => {
   await context.close()
 })
 
-// The running agent: the only frame that is not waiting.
-const agent = () => page.frameLocator('#stage iframe:not(.waiting)')
+const agent = () => agentIn(page)
+const connect = () => connectTo(server.origin, page)
 const last = list => list.at(-1)
 
 async function open(path = '/szcz/') {
   await page.goto(server.origin + path)
   await agent().locator('#input').waitFor()
-}
-
-async function connect() {
-  await page.getByRole('button', { name: 'Sign in' }).click()
-  await page.getByText('Ollama, llama.cpp or another endpoint').click()
-  await page.locator('#base').fill(`${server.origin}/mock/v1`)
-  await page.getByRole('button', { name: 'Connect', exact: true }).click()
-  await page.locator('dialog').waitFor({ state: 'detached' })
 }
 
 async function say(text) {
