@@ -292,6 +292,8 @@ test('API keys: you choose the provider, see its answer, and switch between them
   await page.locator('#key').fill('good')
   await page.getByRole('button', { name: 'Connect Mistral' }).click()
   await page.getByText('Connected to Mistral.').waitFor()
+  await page.locator('dialog').waitFor({ state: 'detached' })
+  await agent().locator('#input:focus').waitFor() // ready to type, without a click
   await page.keyboard.type('hi')
   await page.keyboard.press('Enter')
   await agent().getByText('Bonjour.').waitFor()
