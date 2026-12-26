@@ -17,7 +17,7 @@ fs.list(), fs.read(path), fs.write(path, text), fs.remove(path), fs.changed(), f
 fs.edit(path, old, new): replaces a piece of a file. old must be copied exactly and occur once.
 apply(note): starts the draft out of sight and tests it. If it fails you get the reason and nothing changes. If it passes, it replaces this page and the chat goes on there. Call it last.
 show(nodeOrHtml): puts something live in the chat.
-Do several things in one step, and return only what you need: files can be long.`,
+Return only what you need: files can be long. Look, change, check and apply in separate steps.`,
   parameters: {
     type: 'object', additionalProperties: false, required: ['note', 'code'],
     properties: { note: { type: 'string', description: 'What this step does, in a few words' }, code: { type: 'string' } },
