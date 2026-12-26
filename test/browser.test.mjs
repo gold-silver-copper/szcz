@@ -473,6 +473,7 @@ test('an update of the site waits for its new service worker', async () => {
     server.mock.worker = null
     await open()
     await page.locator('#history').click()
+    await page.locator('dialog li').first().waitFor()
     assert.equal(await page.locator('dialog li').count(), 1, 'nothing was rolled back')
   } finally { server.mock.worker = null }
 })
