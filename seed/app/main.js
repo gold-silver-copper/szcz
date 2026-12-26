@@ -63,7 +63,7 @@ async function save(saved) {
 
 // Other tabs may have the same chat open. An idle one follows along, and only one at a time may work on it.
 const others = new BroadcastChannel('szcz')
-const lockOf = one => `szcz:${one.id}`
+const lockOf = one => `szcz:${kernel.mode}:${one.id}` // a test start opens the chat that is waiting for it
 const busyElsewhere = async () => (await navigator.locks.query()).held.some(({ name }) => name === lockOf(chat))
 others.onmessage = async ({ data: id }) => {
   if (id !== chat?.id || running) return
