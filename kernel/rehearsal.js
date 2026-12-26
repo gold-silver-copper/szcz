@@ -1,6 +1,7 @@
 // Before a version goes live it has to hold a conversation. The kernel types a
 // message, and plays the model in the language of the provider in use: it asks
 // for a tool first, if it can, and then says a word that has to appear on the page.
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
 const READ = { name: 'read', args: '{"path":"app/index.html"}' }
 const CALL = {
   responses: () => [
@@ -40,6 +41,8 @@ export function playModel(status) {
       models: async () => ({ models: [model], selected: model, effort: null }),
       choose() {},
       async request(body) {
+        await sleep(10) // a version that never stops asking must not freeze the page
+        if (play.requests > 9) throw new Error('The rehearsal is over')
         const useTool = !play.requests++ && JSON.stringify(body.tools ?? '').includes(`"${READ.name}"`)
         const events = useTool ? CALL[wire]() : SAY[wire](`<p>${word}</p>`)
         return new Response(events.map(event => `data: ${JSON.stringify(event)}\n\n`).join(''), { headers: { 'content-type': 'text/event-stream' } })
@@ -48,8 +51,6 @@ export function playModel(status) {
   }
   return play
 }
-
-const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
 
 /** Types into `box` and waits for the answer. Returns null, or what went wrong. */
 export async function rehearse(play, frame, box, ms) {

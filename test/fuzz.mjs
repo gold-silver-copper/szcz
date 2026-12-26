@@ -197,13 +197,14 @@ async function createWorld(server) {
 // --- the run
 
 const server = await serve({ hurry: true })
-const report = { browser: name, seed, trials, rejected: 0, live: 0, froze: 0, machine: 0, levels: { 0: 0, 1: 0, 2: 0, 3: 0, lost: 0 }, notable: [] }
+const report = { browser: name, seed, trials, rejected: 0, live: 0, froze: 0, machine: 0, levels: { 0: 0, 1: 0, 2: 0, 3: 0, lost: 0 }, notable: [], refused: [] }
 
 async function run(world, what, changes) {
   const outcome = await world.apply(changes)
   if (outcome.error) throw outcome.error // it was not damaged, so there is nothing to learn
   if (outcome.problem) report.rejected++
-  else if (outcome === HUNG) report.froze++
+  if (/hold a conversation/.test(outcome.problem)) report.refused.push({ what, problem: outcome.problem, changes })
+  else if (outcome === HUNG) { report.froze++; report.refused.push({ what, problem: 'froze', changes }) }
   else report.live++
   if (outcome.problem === undefined) await new Promise(resolve => setTimeout(resolve, 600)) // let delayed trouble happen
   const { level, tried } = await world.recover()
@@ -247,7 +248,8 @@ await Promise.all(Array.from({ length: WORLDS }, async () => {
 
 await mkdir('shots', { recursive: true })
 await writeFile(`shots/fuzz-${name}.json`, JSON.stringify(report, null, 1))
-const { notable, ...summary } = report
+const { notable, refused, ...summary } = report
+summary.refusedByRehearsal = refused.length
 console.log(JSON.stringify({ ...summary, seconds: Math.round((Date.now() - began) / 1000) }))
 for (const { what, level, rejected, tried } of notable) console.log(`  ${level}  ${what}${rejected ? ` (rejected: ${rejected.split('\n')[0]})` : ''}  ${tried.at(-1)}`)
 process.exit(report.levels.lost || report.machine > 2 + trials / 50 ? 1 : 0)
