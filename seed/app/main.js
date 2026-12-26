@@ -52,7 +52,7 @@ const chats = async () => [await kernel.kv.get('chats')].flat().filter(one => ty
 
 async function save(saved) {
   if (!saved.transcript.length) return // a new chat is saved with its first message, which names it
-  saved.title ||= saved.transcript.find(({ text }) => !text.startsWith('[kernel]'))?.text.slice(0, 60)
+  saved.title ||= saved.transcript.find(({ text }) => !text.startsWith('[kernel]'))?.text.slice(0, 60) ?? ''
   await kernel.kv.set('chat:' + saved.id, saved)
   const index = await chats()
   if (index[0]?.id !== saved.id) await kernel.kv.set('chats', [{ id: saved.id, title: saved.title, time: Date.now() }, ...index.filter(({ id }) => id !== saved.id)])
@@ -115,12 +115,13 @@ function doing(state, detail = '') {
 async function work(state, detail, task) {
   const controller = running = new AbortController()
   const [mine, began] = [chat, performance.now()]
+  const recorded = Promise.all(chat.queue.splice(0).map(record)) // now, so that you see it even if the model cannot be reached
   const tick = () => { $('clock').textContent = `${Math.round((performance.now() - began) / 1000)}s${chat.queue.length ? ` · ${chat.queue.length} queued` : ''}` }
   const clock = setInterval(tick, 500)
   tick()
   doing(state, detail)
   try {
-    await Promise.all(chat.queue.splice(0).map(record)) // now, so that you see it even if the model cannot be reached
+    await recorded
     const { selected, effort } = await kernel.llm.models()
     if (!selected) throw new Error('This account has no usable models.')
     await task(mine, { chat: mine, llm: kernel.llm, model: selected.id, effort, window: selected.context, signal: controller.signal })
