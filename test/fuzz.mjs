@@ -178,14 +178,27 @@ async function createWorld(server) {
     return { level: 'lost', tried }
   }
   /** Puts changed files live, as the agent's own tools do. */
-  world.apply = changes => within(20000, world.page.evaluate(async changes => {
+  world.apply = (changes, keep = true) => within(20000, world.page.evaluate(async ({ changes, keep }) => {
     const kernel = window.szcz.connect(document.querySelector('#stage iframe:not(.waiting)').contentWindow)
     for (const [path, text] of Object.entries(changes)) await kernel.fs.write(path, text)
     const problem = await kernel.check()
-    if (problem) { await kernel.fs.revert(); return { problem } }
+    if (problem || !keep) { await kernel.fs.revert(); return problem ? { problem } : {} }
     await kernel.commit('Damaged')
     return {}
-  }, changes))
+  }, { changes, keep }))
+  /** Chromium can say which line a frozen page is at. Returns a function that asks. */
+  world.watch = async () => {
+    if (name !== 'chromium') return null
+    const session = await context.newCDPSession(world.page)
+    const paused = new Promise(resolve => session.once('Debugger.paused', resolve))
+    await session.send('Debugger.enable')
+    return async frozen => {
+      if (!frozen) { await session.detach(); return }
+      session.send('Debugger.pause').catch(() => {})
+      const found = await within(5000, paused)
+      return found === HUNG ? 'not in JavaScript' : found.callFrames?.slice(0, 8).map(({ functionName, url, location }) => `${functionName || '?'} ${url.split('/szcz/').at(-1)}:${location.lineNumber + 1}`)
+    }
+  }
   world.source = () => within(8000, world.page.evaluate(async () => {
     const kernel = window.szcz.connect(document.querySelector('#stage iframe:not(.waiting)').contentWindow)
     return Object.fromEntries(await Promise.all((await kernel.fs.list()).map(async path => [path, await kernel.fs.read(path)])))
@@ -204,16 +217,27 @@ const report = { browser: name, seed, trials, rejected: 0, live: 0, froze: 0, ma
 
 async function run(world, what, changes, again = false) {
   const source = await world.source()
-  const earlier = Object.keys(source).filter(path => source[path] !== original[path]) // damage it already had
+  const earlier = Object.fromEntries(Object.entries(source).filter(([path, text]) => text !== original[path])) // damage it already had
   const began = Date.now()
+  const stuckAt = again ? await world.watch() : null
   const outcome = await world.apply(changes)
-  const details = { what, ms: Date.now() - began, earlier, changes }
+  const details = { what, ms: Date.now() - began, earlier, changes, stuck: await stuckAt?.(outcome === HUNG) }
   if (outcome.error) throw outcome.error // it was not damaged, so there is nothing to learn
   if (outcome === HUNG && !again && (await world.recover()).level === 0) {
     report.stalled.push(details) // by its own doing, or by chance? Only the second try counts.
     return run(world, what, changes, true)
   }
-  if (outcome === HUNG) report.froze++
+  if (outcome === HUNG) {
+    report.froze++
+    if (Object.keys(earlier).length) { // which of the two does it?
+      const verdict = found => found === HUNG ? 'froze' : found.problem ?? found.error?.message ?? 'fine'
+      await world.recover()
+      details.earlierAlone = verdict(await world.apply({}, false))
+      await world.recover()
+      await world.reset()
+      details.changesAlone = verdict(await world.apply(changes, false))
+    }
+  }
   else if (outcome.problem) report.rejected++
   else report.live++
   if (outcome === HUNG || outcome.problem?.startsWith('In the rehearsal:')) report.refused.push({ ...details, problem: outcome.problem ?? 'froze' })
