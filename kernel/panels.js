@@ -9,7 +9,7 @@ export function h(tag, props = {}, ...children) {
 
 function dialog(title, ...children) {
   document.querySelector('dialog')?.close()
-  const box = h('dialog', { onclose: () => box.remove() },
+  const box = h('dialog', { onclose: () => { box.remove(); document.querySelector('#stage iframe:not(.waiting)')?.contentDocument.querySelector('textarea')?.focus({ preventScroll: true }) } },
     h('h2', { textContent: title }), ...children,
     h('form', { method: 'dialog' }, h('button', { textContent: 'Close' })))
   document.body.append(box)
@@ -60,7 +60,7 @@ export function signInPanel(accounts, message = '') {
   const showProvider = () => {
     const { label, keys } = PROVIDERS[provider.value]
     getKey.href = keys
-    getKey.textContent = `Get a ${label} key`
+    getKey.textContent = `Get a key from ${label}`
     connect.textContent = `Connect ${label}`
   }
   provider.value = [...provider.options].find(({ value }) => !taken.includes(value))?.value ?? provider.value

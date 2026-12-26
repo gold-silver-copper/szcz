@@ -286,13 +286,14 @@ test('API keys: you choose the provider, see its answer, and switch between them
   }
   await connectKey('Mistral', 'bad')
   await page.screenshot({ path: `shots/${name}-keys.png` })
-  assert.equal(await page.getByRole('link', { name: 'Get a Mistral key' }).getAttribute('href'), 'https://console.mistral.ai/api-keys')
+  assert.equal(await page.getByRole('link', { name: 'Get a key from Mistral' }).getAttribute('href'), 'https://console.mistral.ai/api-keys')
   await page.getByRole('button', { name: 'Connect Mistral' }).click()
   await page.getByText('Mistral said: Invalid API Key').waitFor()
   await page.locator('#key').fill('good')
   await page.getByRole('button', { name: 'Connect Mistral' }).click()
   await page.getByText('Connected to Mistral.').waitFor()
-  await say('hi')
+  await page.keyboard.type('hi')
+  await page.keyboard.press('Enter')
   await agent().getByText('Bonjour.').waitFor()
 
   await connectKey(null, 'AIzaSomething') // recognised by its look

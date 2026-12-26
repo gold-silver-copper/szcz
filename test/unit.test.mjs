@@ -5,6 +5,7 @@ import * as siwc from '../kernel/siwc.js'
 import { guessProvider, listModels, pickModel, reason } from '../kernel/accounts.js'
 import { repair, run } from '../seed/app/agent.js'
 import { sse, stream } from '../seed/app/ai.js'
+import { fromMarkdown } from '../seed/app/html.js'
 import { compact, contextSize, cutPoint, TOO_LONG, visible } from '../seed/app/compact.js'
 import { json, jwt, keys } from './openai.mjs'
 
@@ -290,4 +291,11 @@ test('the agent compacts before the limit, and once more if it is refused', asyn
   await assert.rejects(go(scripted(refuse, SUMMARY, refuse), long().map(entry => ({ ...entry, text: entry.text.repeat(8) })), undefined), /maximum context length/)
   for (const text of ['prompt is too long: 213462 tokens > 200000 maximum', 'Your input exceeds the context window of this model', 'The input token count (1196265) exceeds the maximum number of tokens allowed']) assert.match(text, TOO_LONG)
   assert.doesNotMatch('Rate limit reached', TOO_LONG)
+})
+
+test('Markdown from models that insist on it', () => {
+  assert.equal(fromMarkdown('`a<b` is **big**, see [x](https://x.y/)'), '<p><code>a&lt;b</code> is <strong>big</strong>, see <a href="https://x.y/">x</a></p>')
+  assert.equal(fromMarkdown('# Hi\nText:\n- one\n- two\n\n1. first'), '<h3>Hi</h3><p>Text:</p><ul><li>one</li><li>two</li></ul><ol><li>first</li></ol>')
+  assert.equal(fromMarkdown('Code:\n```js\nif (a < b) {}\n```\nend'), '<p>Code:</p><pre><code class="language-js">if (a &lt; b) {}\n</code></pre><p>end</p>')
+  assert.equal(fromMarkdown('```js\nconst cut ='), '<pre><code class="language-js">const cut =</code></pre>')
 })
