@@ -4,7 +4,7 @@ A coding agent that lives in a web page and rewrites itself.
 
 Sign in and tell it what to become. It edits its own JavaScript, tests the result out of sight, and swaps itself for the new version while the chat goes on. No build step, no dependencies.
 
-It thinks in the open: you see it wait, think, write and run each step, with coloured code and diffs. Type `/` for commands and `!` to run JavaScript yourself, choose the model and how hard it thinks, and keep typing while it works. When a chat outgrows the model, the older part is summarised for it, the way Pi does, and you still see everything. **Memory** on the start page is a notepad you share with it: it reads the notes before every answer, and adds to them itself. Chats are links, code is coloured by the browser's own Highlight API, and the model answers in HTML.
+It has one tool, JavaScript, and that is enough: files, tests and the web are functions it calls. You see it wait, think, write and run each step. Start a message with `!` to run JavaScript yourself, and keep typing while it works. When a chat outgrows the model, the older part is summarised for it, the way Pi does. What you miss, you ask it to become.
 
 ## Start
 
@@ -32,7 +32,7 @@ OpenAI lets open-source apps use a plan only from the user's own computer: it se
 ## How it works
 
 - `kernel/` and `sw.js` are the part the agent does not edit. The kernel boots the agent in a frame, keeps versions and handles sign-in.
-- `seed/` is the agent as shipped: interface, loop, model formats, tools and prompt. On your first visit it is copied to IndexedDB, and from then on that copy is yours.
+- `seed/` is the agent as shipped: interface, loop, model formats, tool and prompt. On your first visit it is copied to IndexedDB, and from then on that copy is yours.
 - The service worker serves the copy at `vfs/`, so ordinary `import` works on files the agent just wrote.
 
 Edits go to a work tree. To go live, a version has to start in a hidden frame without errors and hold a short conversation there, with the kernel playing the model. If it then fails to start for real, the kernel goes back one version. **Versions** restores, exports, imports and resets. If a version freezes the page, add `?safe` to the address: nothing runs until you pick another. **Erase everything** is the last way out.

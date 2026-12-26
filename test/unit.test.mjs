@@ -242,7 +242,7 @@ test('the cut never separates a step from its result', () => {
 })
 
 test('compacting keeps the end, lists changed files and builds on the last summary', async () => {
-  const edit = { calls: [{ id: '1', name: 'edit', args: '{"path":"app/fox.js"}' }], usage: { input: 9000, cached: 0, output: 0 } }
+  const edit = { calls: [{ id: '1', name: 'js', args: JSON.stringify({ note: 'n', code: "await fs.edit('app/fox.js', 'a', 'b')" }) }], usage: { input: 9000, cached: 0, output: 0 } }
   const chat = { transcript: [{ role: 'user', text: words(3000, 'old') }, said('', edit), { role: 'tool', id: '1', name: 'edit', text: 'ok' }, { role: 'user', text: words(2500, 'new') }, said('sure', { usage: edit.usage })] }
   const llm = scripted(SUMMARY, `${SUMMARY} Again.`)
   assert.equal(await compact({ chat, llm, model: 'm', window: 8000 }), true)

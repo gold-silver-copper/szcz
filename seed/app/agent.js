@@ -97,13 +97,8 @@ export async function run({ chat, llm, model, effort, window = WINDOW, system, t
 
 async function runTool(tools, { name, args }, context) {
   const tool = tools.find(candidate => candidate.name === name)
-  if (!tool) return { text: `Error: there is no tool called ${name}`, error: true }
-  try {
-    const result = await tool.run(JSON.parse(args || '{}'), context)
-    return typeof result === 'string' ? { text: result } : result
-  } catch (error) {
-    if (context.signal?.aborted) throw context.signal.reason
-    // Your own code's errors need the place; for the other tools it is noise.
-    return { text: name === 'js' ? String(error?.stack || error) : `Error: ${error?.message ?? error}`, error: true }
-  }
+  if (!tool) return { text: `There is no tool called ${name}`, error: true }
+  let given
+  try { given = JSON.parse(args || '{}') } catch { return { text: 'The arguments were not whole JSON. Send the call again.', error: true } }
+  return tool.run(given, context)
 }

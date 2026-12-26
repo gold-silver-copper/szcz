@@ -34,6 +34,12 @@ afterEach(async t => {
 const agent = () => agentIn(page)
 const connect = () => connectTo(server.origin, page)
 const last = list => list.at(-1)
+// Steps of the model, as it would write them.
+const js = (code, note = 'A step') => ['js', { note, code }]
+const calling = (name, ...args) => `await ${name}(${args.map(arg => JSON.stringify(arg)).join(', ')})`
+const write = (path, text) => js(calling('fs.write', path, text), `Write ${path}`)
+const edit = (path, before, after) => js(calling('fs.edit', path, before, after), `Edit ${path}`)
+const apply = note => js(calling('apply', note), note)
 
 async function open(path = '/szcz/') {
   await page.goto(server.origin + path)
@@ -49,8 +55,8 @@ test('the agent rewrites itself and carries on in the new version', async () => 
   await open()
   await connect()
   server.mock.script = [
-    { calls: [['read', { path: 'app/style.css' }]] },
-    { calls: [['write', { path: 'app/extra.js', content: "document.body.style.backgroundColor = 'rgb(1, 2, 3)'\n" }], ['edit', { path: 'app/main.js', old_text: "import { createMenu } from './commands.js'", new_text: "import { createMenu } from './commands.js'\nimport './extra.js'" }], ['apply', { note: 'Go dark' }]] },
+    { calls: [js(`return fs.read(${JSON.stringify('app/style.css')})`)] },
+    { calls: [write('app/extra.js', "document.body.style.backgroundColor = 'rgb(1, 2, 3)'\n"), edit('app/main.js', "import { js } from './tool.js'", "import { js } from './tool.js'\nimport './extra.js'"), apply('Go dark')] },
     { text: '<p>I am <strong>dark</strong> now.' },
   ]
   await say('go dark')
@@ -86,7 +92,7 @@ for (const [what, [path, content, expected]] of Object.entries(breakages)) {
   test(`${what} never goes live`, async () => {
     await open()
     await connect()
-    server.mock.script = [{ calls: [['write', { path, content }], ['apply', { note: 'Oops' }]] }, { text: 'It was rejected.' }]
+    server.mock.script = [{ calls: [write(path, content), apply('Oops')] }, { text: 'It was rejected.' }]
     await say('break yourself')
     await agent().getByText('It was rejected.').waitFor()
     const answer = last(last(server.mock.requests).messages).content
@@ -101,7 +107,7 @@ test('a live version that will not start is rolled back', async () => {
   await open()
   await connect()
   server.mock.script = [
-    { calls: [['edit', { path: 'app/main.js', old_text: '\nkernel.ready()\n', new_text: "\nif (kernel.mode !== 'probe') await new Promise(() => {})\nkernel.ready()\n" }], ['apply', { note: 'Fine only in tests' }]] },
+    { calls: [edit('app/main.js', '\nkernel.ready()\n', "\nif (kernel.mode !== 'probe') await new Promise(() => {})\nkernel.ready()\n"), apply('Fine only in tests')] },
     { text: 'I noticed.' },
   ]
   await say('be sneaky')
@@ -118,7 +124,7 @@ test('a version that cannot hold a conversation never goes live', async () => {
   ]
   for (const [i, [old_text, new_text, expected]] of breakages.entries()) {
     const path = ['app/main.js', 'app/view.js'][i]
-    server.mock.script = [{ calls: [['edit', { path, old_text, new_text }], ['apply', { note: 'Deaf' }], ['js', { where: 'page', code: 'await fs.revert()' }]] }, { text: `<p>Refused ${i}.</p>` }]
+    server.mock.script = [{ calls: [edit(path, old_text, new_text), apply('Deaf'), js('await fs.revert()')] }, { text: `<p>Refused ${i}.</p>` }]
     await say(`break ${i}`)
     await agent().getByText(`Refused ${i}.`).waitFor()
     const answers = last(server.mock.requests).messages.filter(({ role }) => role === 'tool').map(({ content }) => content)
@@ -130,7 +136,7 @@ test('another text box before the message box does no harm', async () => {
   await open()
   await connect()
   server.mock.script = [
-    { calls: [['edit', { path: 'app/index.html', old_text: '<body>', new_text: '<body>\n<textarea id="pad" rows="3"></textarea>' }], ['apply', { note: 'Notes first' }]] },
+    { calls: [edit('app/index.html', '<body>', '<body>\n<textarea id="pad" rows="3"></textarea>'), apply('Notes first')] },
     { text: 'There is a pad.' },
     { text: 'Still listening.' },
   ]
@@ -147,7 +153,7 @@ test('a message form with more required fields passes honestly', async () => {
   await open()
   await connect()
   server.mock.script = [
-    { calls: [['edit', { path: 'app/index.html', old_text: '<div id="card">', new_text: '<select id="kind" required><option value="">Kind</option><option>Question</option></select><input id="subject" required>\n    <div id="card">' }], ['apply', { note: 'A proper form' }]] },
+    { calls: [edit('app/index.html', '<textarea id="input"', '<select id="kind" required><option value="">Kind</option><option>Question</option></select><input id="subject" required><textarea id="input"'), apply('A proper form')] },
     { text: 'Fill it in.' },
   ]
   await say('more fields')
@@ -159,7 +165,7 @@ test('a test start that never finished is reported', async () => {
   await open()
   await connect()
   server.mock.script = [
-    { calls: [['edit', { path: 'app/main.js', old_text: '\nkernel.ready()\n', new_text: '\nawait new Promise(() => {})\n' }], ['apply', { note: 'Stuck' }]] },
+    { calls: [edit('app/main.js', '\nkernel.ready()\n', '\nawait new Promise(() => {})\n'), apply('Stuck')] },
     { text: 'I see.' },
   ]
   await say('get stuck')
@@ -190,11 +196,11 @@ test('the rehearsal speaks the language of every provider', async () => {
   }
 })
 
-test('code runs in the page and in a worker', async () => {
+test('its one tool runs code, and refuses an edit that is not exact', async () => {
   await open()
   await connect()
   server.mock.script = [
-    { calls: [['js', { where: 'page', code: "show('<b id=shown>here</b>'); console.log('hi'); return (await fs.list()).length" }], ['js', { where: 'worker', code: "await fs.write('app/w.txt', 'from worker'); return [typeof document, await fs.read('app/w.txt')]" }]] },
+    { calls: [js("show('<b id=shown>here</b>'); console.log('hi'); return (await fs.list()).length"), edit('app/main.js', 'const', 'let'), js('await fs.edit("app/main.js", "nowhere to be found", "x")')] },
     { text: 'Ran.' },
   ]
   await say('run')
@@ -202,19 +208,9 @@ test('code runs in the page and in a worker', async () => {
   await agent().locator('#shown').waitFor()
   const results = last(server.mock.requests).messages.filter(message => message.role === 'tool').map(message => message.content)
   assert.equal(results[0], `hi\n${JSON.parse(await readFile('seed/manifest.json', 'utf8')).length}`)
-  assert.match(results[1], /undefined[^]*from worker/)
-})
-
-test('an endless worker can be stopped', async () => {
-  await open()
-  await connect()
-  server.mock.script = [{ calls: [['js', { where: 'worker', code: 'while (true);' }]] }, { text: 'Still here.' }]
-  await say('spin')
-  await agent().locator('.step[data-state=running]').waitFor()
-  await page.keyboard.press('Escape')
-  await agent().locator('#stop').waitFor({ state: 'hidden' })
-  await say('there?')
-  await agent().getByText('Still here.').waitFor()
+  assert.match(results[1], /occurs \d\d+ times/)
+  assert.match(results[2], /occurs 0 times/)
+  assert.deepEqual(server.mock.requests[0].tools.map(tool => tool.function.name), ['js'])
 })
 
 test('chats are pages: links, titles and the back button work', async () => {
@@ -232,7 +228,7 @@ test('chats are pages: links, titles and the back button work', async () => {
   await page.keyboard.press('Enter')
   await agent().getByText('Second answer.').waitFor()
   await page.goBack()
-  await agent().getByRole('heading', { name: 'self-modifying coding agent' }).waitFor()
+  await agent().getByRole('heading', { name: 'A coding agent that is this page' }).waitFor()
   await page.goBack()
   await agent().getByText('First answer.').waitFor()
   const url = page.url()
@@ -247,7 +243,7 @@ test('answers are HTML that cannot do anything', async () => {
   const requests = []
   page.on('request', request => requests.push(request.url()))
   server.mock.script = [
-    { text: '<p>Working on it.</p>', calls: [['read', { path: 'app/style.css' }], ['read', { path: 'app/nope.js' }], ['edit', { path: 'app/prompt.js', old_text: 'restyle freely', new_text: 'restyle boldly' }]] },
+    { text: '<p>Working on it.</p>', calls: [js(`return fs.read(${JSON.stringify('app/style.css')})`), js(`return fs.read(${JSON.stringify('app/nope.js')})`), edit('app/prompt.js', 'be bold', 'be wild')] },
     { text: `<h3>Done</h3><table border="1"><tr><th>File<th>Change<tr><td><code>prompt.js</code><td>bolder</table>
 <p onclick="top.hit = 1">All <a href="javascript:top.hit = 2">bad</a> and <a href="https://example.com/">good</a>.</p>
 <script>top.hit = 3</scr` + `ipt><img src="x" onerror="top.hit = 4"><img src="https://evil.example/?secret"><svg width="80" height="20" viewBox="0 0 80 20" onload="top.hit = 5"><rect width="80" height="20" fill="teal"/><foreignObject><iframe src="https://evil.example/frame"></iframe></foreignObject></svg>
@@ -272,7 +268,6 @@ test('answers are HTML that cannot do anything', async () => {
   assert.equal(await main.locator('td').count(), 2)
   assert.equal(await main.locator('svg rect').count(), 1)
   assert.deepEqual(await agent().locator('.step').evaluateAll(all => all.map(node => node.dataset.state)), ['done', 'failed', 'done'])
-  assert.equal(await main.locator('.diff .removed').innerText(), 'restyle freely')
 })
 
 test('you can see what it is doing', async () => {
@@ -300,20 +295,10 @@ test('you can see what it is doing', async () => {
   await page.screenshot({ path: `shots/${name}-code.png` })
 })
 
-test('slash commands, your own JavaScript and queued messages', async () => {
+test('your own JavaScript and queued messages', async () => {
   await open()
   await connect()
   const box = agent().locator('#input')
-  await box.pressSequentially('/')
-  await agent().getByRole('option').nth(7).waitFor()
-  await page.screenshot({ path: `shots/${name}-menu.png` })
-  await box.pressSequentially('fi')
-  await box.press('Enter')
-  await agent().locator('#files[open]').waitFor()
-  await agent().locator('#file').selectOption('app/agent.js')
-  await agent().locator('#source').getByText('export async function run').waitFor()
-  await page.screenshot({ path: `shots/${name}-files.png` })
-  await agent().getByRole('button', { name: 'Close' }).click()
   await box.fill('! 6 * 7')
   await box.press('Enter')
   await agent().getByText('42', { exact: true }).waitFor()
@@ -421,7 +406,7 @@ test('safe mode leaves the agent off until you pick a version', async () => {
   await page.getByText('The agent is not running.').waitFor()
   assert.equal(await page.locator('iframe').count(), 0)
   await page.getByRole('button', { name: 'Reset to original' }).click()
-  await agent().getByRole('heading', { name: 'self-modifying coding agent' }).waitFor()
+  await agent().getByRole('heading', { name: 'A coding agent that is this page' }).waitFor()
   assert.equal(new URL(page.url()).search, '')
 })
 
@@ -434,39 +419,16 @@ test('two chats opened quickly end on the last one, and your JavaScript never sp
   const id = new URL(page.url()).hash
   await page.evaluate(hash => { location.hash = '#none'; location.hash = hash }, id)
   await page.evaluate(() => { location.hash = '' })
-  await agent().getByRole('heading', { name: 'self-modifying coding agent' }).waitFor()
+  await agent().getByRole('heading', { name: 'A coding agent that is this page' }).waitFor()
 
   server.mock.requests = []
-  server.mock.script = [{ calls: [['js', { where: 'page', code: 'await new Promise(resolve => setTimeout(resolve, 1500))' }]] }, { text: '<p>Done waiting.</p>' }]
+  server.mock.script = [{ calls: [js('await new Promise(resolve => setTimeout(resolve, 1500))')] }, { text: '<p>Done waiting.</p>' }]
   await say('wait')
   await agent().locator('.step[data-state=running]').waitFor()
   await agent().locator('#input').fill('! 6 * 7')
   await agent().locator('#input').press('Enter')
   await agent().getByText('Done waiting.').waitFor()
   assert.deepEqual(last(server.mock.requests).messages.map(({ role }) => role), ['system', 'user', 'assistant', 'tool', 'user'])
-})
-
-test('memory is shared by people and the agent, in every chat', async () => {
-  await open()
-  await connect()
-  await agent().locator('#notes').fill('I am Kim.')
-  server.mock.script = [
-    { calls: [['remember', { note: 'Likes short answers.' }]] }, { text: 'Noted.' },
-    { calls: [['remember', { forget: 'I am Kim.', note: 'I am Sam.' }]] }, { text: 'Changed.' },
-  ]
-  await say('be brief')
-  await agent().getByText('Noted.').waitFor()
-  assert.match(server.mock.requests[0].messages[0].content, /I am Kim\./)
-  await page.getByRole('link', { name: 'szcz' }).click()
-  await agent().getByRole('heading', { name: 'self-modifying coding agent' }).waitFor()
-  assert.equal(await agent().locator('#notes').inputValue(), 'I am Kim.\nLikes short answers.')
-  await say('call me Sam')
-  await agent().getByText('Changed.').waitFor()
-  assert.match(server.mock.requests[2].messages[0].content, /Likes short answers\./, 'another chat knows it too')
-  await page.goto(server.origin + '/szcz/')
-  await agent().locator('#input').waitFor()
-  assert.equal(await agent().locator('#notes').inputValue(), 'Likes short answers.\nI am Sam.')
-  await page.screenshot({ path: `shots/${name}-memory.png` })
 })
 
 test('two tabs with the same chat keep each other\'s messages', async () => {
@@ -498,9 +460,23 @@ test('stopping gives back what was waiting, says so, and a draft survives a relo
   await page.keyboard.press('Escape')
   await agent().getByText('Stopped before the end.').waitFor()
   assert.equal(await agent().locator('#input').inputValue(), 'later')
+  await agent().locator('#stop').waitFor({ state: 'hidden' }) // it is shown a moment before it is saved
   await page.reload()
   await agent().getByText('Stopped before the end.').waitFor()
   assert.equal(await agent().locator('#input').inputValue(), 'later')
+})
+
+test('an update of the site waits for its new service worker', async () => {
+  try {
+    server.mock.worker = String(await readFile('sw.js')).replaceAll('vfs/', 'older/')
+    await page.goto(server.origin + '/szcz/')
+    await page.waitForFunction(() => navigator.serviceWorker.controller)
+    server.mock.worker = null
+    await open()
+    await page.locator('#history').click()
+    await page.locator('dialog li').first().waitFor()
+    assert.equal(await page.locator('dialog li').count(), 1, 'nothing was rolled back')
+  } finally { server.mock.worker = null }
 })
 
 test('a hosted page explains how to use a ChatGPT plan', async () => {

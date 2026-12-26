@@ -99,7 +99,8 @@ export async function compact({ chat, llm, model, window = WINDOW, focus, asked 
   let summary = transcript[before]?.text.split('\n\nFiles changed: ')[0]
   for (const text of pieces) summary = await summarise({ llm, model, text, previous: summary, focus, signal, onWait })
 
-  const changed = new Set(transcript.slice(0, cut).flatMap(entry => entry.calls ?? []).filter(({ name }) => name === 'write' || name === 'edit').map(({ args }) => parseArgs(args).path).filter(Boolean))
+  const code = transcript.slice(0, cut).flatMap(entry => entry.calls ?? []).map(({ args }) => parseArgs(args).code).join('\n')
+  const changed = new Set([...code.matchAll(/fs\.(?:write|edit)\(\s*['"`]([^'"`]+)/g)].map(([, path]) => path))
   if (changed.size) summary += `\n\nFiles changed: ${[...changed].join(', ')}`
   for (const entry of transcript.slice(cut)) delete entry.usage // counted when more was in view
   transcript.splice(cut, 0, { role: 'summary', text: summary })
