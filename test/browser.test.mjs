@@ -503,6 +503,18 @@ test('stopping gives back what was waiting, says so, and a draft survives a relo
   assert.equal(await agent().locator('#input').inputValue(), 'later')
 })
 
+test('an update of the site waits for its new service worker', async () => {
+  try {
+    server.mock.worker = String(await readFile('sw.js')).replaceAll('vfs/', 'older/')
+    await page.goto(server.origin + '/szcz/')
+    await page.waitForFunction(() => navigator.serviceWorker.controller)
+    server.mock.worker = null
+    await open()
+    await page.locator('#history').click()
+    assert.equal(await page.locator('dialog li').count(), 1, 'nothing was rolled back')
+  } finally { server.mock.worker = null }
+})
+
 test('creatures split, go their own way, and travel as a link', async () => {
   const colour = () => agent().locator('body').evaluate(body => getComputedStyle(body).backgroundColor)
   const change = async rgb => {
@@ -524,7 +536,7 @@ test('creatures split, go their own way, and travel as a link', async () => {
   await page.waitForURL(/creature=/)
   await agent().getByRole('heading', { name: 'self-modifying coding agent' }).waitFor()
   assert.equal(await colour(), 'rgb(1, 2, 3)', 'the copy has the same body')
-  assert.equal(await page.locator('#creatures').textContent(), 'szcz II')
+  assert.equal(await page.locator('#name').textContent(), 'szcz II')
   assert.equal(await agent().locator('#earlier').isVisible(), false, 'and none of the chats')
   await change('rgb(4, 5, 6)')
   await panel()

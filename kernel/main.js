@@ -236,7 +236,7 @@ const creatureActions = {
   link: async () => `${location.origin}${location.pathname}#egg=${await nest.lay(myName(), await live(), await latestSeed())}`,
   async remove(id) { await store.erase([id]); nest.forget(id) },
 }
-const showName = () => { document.getElementById('creatures').textContent = myName() }
+const showName = () => { document.getElementById('name').textContent = myName() }
 
 /** Brings a new creature to life, if this page was opened for one. */
 async function hatch() {
@@ -263,10 +263,18 @@ async function followSite() {
 
 async function controlPage() {
   if (!navigator.serviceWorker || !window.indexedDB) throw new Error('This browser window does not support service workers. Private windows often turn them off.')
-  await navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' })
+  const registration = await navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' })
+  await registration.update().catch(() => {}) // we may be offline
+  // After an update of the site, the old worker would not know what this page asks for.
+  const next = registration.installing ?? registration.waiting
+  if (next) await Promise.race([new Promise(resolve => {
+    const look = () => { if (/activated|redundant/.test(next.state)) resolve() }
+    next.addEventListener('statechange', look)
+    look()
+  }), sleep(5000)])
   const { active } = await navigator.serviceWorker.ready
-  if (navigator.serviceWorker.controller) return
-  // First visit, or a forced reload.
+  if (navigator.serviceWorker.controller === active) return
+  // First visit, an update, or a forced reload.
   const controlled = new Promise(resolve => navigator.serviceWorker.addEventListener('controllerchange', resolve, { once: true }))
   active.postMessage('claim')
   await Promise.race([controlled, sleep(5000)])
