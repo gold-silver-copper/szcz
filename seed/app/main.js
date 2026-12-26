@@ -1,6 +1,7 @@
 import { repair, run } from './agent.js'
 import { createMenu } from './commands.js'
 import { compact, contextSize } from './compact.js'
+import { startEffects } from './effects.js'
 import { highlight, languageOf } from './highlight.js'
 import { systemPrompt } from './prompt.js'
 import { tools } from './tools.js'
@@ -12,10 +13,10 @@ const input = $('input')
 const view = createView($('log'))
 
 const IDEAS = [
-  'Turn yourself into a 1980s amber terminal',
-  'Add a synth I can play with my keyboard',
-  'Add a microphone button so I can talk to you',
-  'Explain how you work, from your own source',
+  'Build an ASCII aquarium',
+  'Make a tiny drum machine',
+  'Code a neon snake game',
+  'Spin a wireframe cube',
 ]
 
 // --- chats: each has its own address, and the address without one is the home page
@@ -303,10 +304,11 @@ addEventListener('hashchange', async () => { await openChat(); input.focus() })
 await openChat()
 addEventListener('account', showModels)
 showModels()
+const notice = kernel.takeNotice()
+startEffects(chat.resume && !notice) // it celebrates a new version
 kernel.ready()
 
 if (kernel.mode !== 'probe') {
-  const notice = kernel.takeNotice()
   if (notice) chat.queue.push(`[kernel] ${notice}`)
   if (chat.resume) go()
 }

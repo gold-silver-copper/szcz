@@ -232,7 +232,7 @@ test('chats are pages: links, titles and the back button work', async () => {
   await page.keyboard.press('Enter')
   await agent().getByText('Second answer.').waitFor()
   await page.goBack()
-  await agent().getByRole('heading', { name: 'This page can rewrite itself' }).waitFor()
+  await agent().getByRole('heading', { name: 'self-modifying coding agent' }).waitFor()
   await page.goBack()
   await agent().getByText('First answer.').waitFor()
   const url = page.url()
@@ -421,7 +421,7 @@ test('safe mode leaves the agent off until you pick a version', async () => {
   await page.getByText('The agent is not running.').waitFor()
   assert.equal(await page.locator('iframe').count(), 0)
   await page.getByRole('button', { name: 'Reset to original' }).click()
-  await agent().getByRole('heading', { name: 'This page can rewrite itself' }).waitFor()
+  await agent().getByRole('heading', { name: 'self-modifying coding agent' }).waitFor()
   assert.equal(new URL(page.url()).search, '')
 })
 
@@ -434,7 +434,7 @@ test('two chats opened quickly end on the last one, and your JavaScript never sp
   const id = new URL(page.url()).hash
   await page.evaluate(hash => { location.hash = '#none'; location.hash = hash }, id)
   await page.evaluate(() => { location.hash = '' })
-  await agent().getByRole('heading', { name: 'This page can rewrite itself' }).waitFor()
+  await agent().getByRole('heading', { name: 'self-modifying coding agent' }).waitFor()
 
   server.mock.requests = []
   server.mock.script = [{ calls: [['js', { where: 'page', code: 'await new Promise(resolve => setTimeout(resolve, 1500))' }]] }, { text: '<p>Done waiting.</p>' }]
