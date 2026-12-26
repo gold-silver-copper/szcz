@@ -433,6 +433,40 @@ test('two chats opened quickly end on the last one, and your JavaScript never sp
   assert.deepEqual(last(server.mock.requests).messages.map(({ role }) => role), ['system', 'user', 'assistant', 'tool', 'user'])
 })
 
+test('two tabs with the same chat keep each other\'s messages', async () => {
+  await open()
+  await connect()
+  server.mock.script = [{ text: 'Base answer.' }]
+  await say('base')
+  await agent().getByText('Base answer.').waitFor()
+  const other = await context.newPage()
+  await other.goto(page.url())
+  await agentIn(other).getByText('Base answer.').waitFor()
+  await agentIn(other).locator('#input').fill("! 'from two' // with a comment")
+  await agentIn(other).locator('#input').press('Enter')
+  await agent().locator('.output', { hasText: 'from two' }).waitFor()
+  await say("! 'from one'")
+  await agentIn(other).locator('.output', { hasText: 'from one' }).waitFor()
+  await other.reload()
+  for (const text of ['from two', 'from one']) await agentIn(other).locator('.output', { hasText: text }).waitFor()
+})
+
+test('stopping gives back what was waiting, says so, and a draft survives a reload', async () => {
+  await open()
+  await connect()
+  server.mock.script = [{ text: 'A slow answer that goes on for quite a while and then some.', slow: 1500 }]
+  await say('long')
+  await agent().getByText('A slow answer').waitFor()
+  await say('later')
+  await agent().getByText('1 queued').waitFor()
+  await page.keyboard.press('Escape')
+  await agent().getByText('Stopped before the end.').waitFor()
+  assert.equal(await agent().locator('#input').inputValue(), 'later')
+  await page.reload()
+  await agent().getByText('Stopped before the end.').waitFor()
+  assert.equal(await agent().locator('#input').inputValue(), 'later')
+})
+
 test('a hosted page explains how to use a ChatGPT plan', async () => {
   await open()
   assert.equal(await page.locator('dialog').count(), 0, 'nothing pops up on arrival')

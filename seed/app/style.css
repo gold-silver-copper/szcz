@@ -129,7 +129,7 @@ figure { margin: 0; }
 
 /* --- the / menu, over the input */
 
-#menu { position: absolute; bottom: calc(100% - .4rem); left: 0; right: 0; margin: 0; padding: .4rem; list-style: none; background: var(--card); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 8px 30px #0003; font-size: .9rem; }
+#menu { max-height: calc(100dvh - 11rem); overflow: auto; position: absolute; bottom: calc(100% - .4rem); left: 0; right: 0; margin: 0; padding: .4rem; list-style: none; background: var(--card); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 8px 30px #0003; font-size: .9rem; }
 #menu li { padding: .35rem .7rem; border-radius: 7px; cursor: pointer; }
 #menu li[aria-selected=true] { background: var(--tint); }
 #menu b { display: inline-block; min-width: 6.5rem; font: 600 .85rem var(--mono); color: var(--fox); }

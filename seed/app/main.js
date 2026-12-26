@@ -54,10 +54,23 @@ async function save(saved) {
   if (!saved.transcript.length) return // a new chat is saved with its first message, which names it
   saved.title ||= saved.transcript.find(({ text }) => !text.startsWith('[kernel]'))?.text.slice(0, 200) ?? ''
   await kernel.kv.set('chat:' + saved.id, saved)
+  if (kernel.mode !== 'probe') others.postMessage(saved.id)
   const index = await chats()
   if (index[0]?.id !== saved.id) await kernel.kv.set('chats', [{ id: saved.id, title: saved.title, time: Date.now() }, ...index.filter(({ id }) => id !== saved.id)])
   if (saved === chat && kernel.route.get() !== saved.id) kernel.route.push(saved.id)
   if (saved === chat) showPlace()
+}
+
+// Other tabs may have the same chat open. An idle one follows along, and only one at a time may work on it.
+const others = new BroadcastChannel('szcz')
+const lockOf = one => `szcz:${one.id}`
+const busyElsewhere = async () => (await navigator.locks.query()).held.some(({ name }) => name === lockOf(chat))
+others.onmessage = async ({ data: id }) => {
+  if (id !== chat?.id || running) return
+  const found = await kernel.kv.get('chat:' + id)
+  if (!found || id !== chat.id || running) return
+  chat = found
+  await draw()
 }
 
 function showPlace() {
@@ -124,7 +137,8 @@ async function work(state, detail, task) {
     await recorded
     const { selected, effort } = await kernel.llm.models()
     if (!selected) throw new Error('This account has no usable models.')
-    await task(mine, { chat: mine, llm: kernel.llm, model: selected.id, effort, window: selected.context, signal: controller.signal })
+    const { signal } = controller
+    await navigator.locks.request(lockOf(mine), { signal }, () => task(mine, { chat: mine, llm: kernel.llm, model: selected.id, effort, window: selected.context, signal }))
   } catch (error) {
     if (!controller.signal.aborted && chat === mine) showError(error)
   } finally {
@@ -147,6 +161,7 @@ function showContext() {
 async function submit(text) {
   if (!text.trim()) return
   if (text.startsWith('/') && menu.run(text)) return
+  if (!running && await busyElsewhere()) { input.value = text; return note('This chat is busy in another tab.') }
   if (text.startsWith('!')) return runMine(text.slice(1).trim())
   if (!kernel.llm.status().signedIn) { input.value = text; return kernel.signIn() }
   chat.queue.push(text)
@@ -155,7 +170,7 @@ async function submit(text) {
 
 /** "! code" runs JavaScript yourself. The model sees it with your next message. */
 async function runMine(source) {
-  const code = /^(return|const|let|for|if|throw)\b|;|\n/.test(source) ? source : `return (${source})`
+  const code = /^(return|const|let|for|if|throw)\b|;|\n/.test(source) ? source : `return (${source}\n)`
   const result = await tools.find(({ name }) => name === 'js').run({ code, where: 'page' }, { kernel, show }).catch(String)
   const text = `! ${source}\n${result}`
   if (running) chat.queue.push(text) // never between a step and its result
@@ -225,10 +240,27 @@ const menu = createMenu({
   ],
 })
 
+// What you have not sent yet survives a reload and a new version.
+const keepDraft = () => { if (kernel.mode !== 'probe') sessionStorage.setItem('szcz.draft', input.value) }
+input.addEventListener('input', keepDraft)
+input.addEventListener('keyup', keepDraft) // the / menu empties the box without an input event
+if (kernel.mode !== 'probe') input.value = sessionStorage.getItem('szcz.draft') ?? ''
+
+/** Stops, and gives back the messages that were still waiting. */
+function stop() {
+  if (!running) return
+  running.abort()
+  const mine = chat.queue.filter(text => !text.startsWith('! '))
+  chat.queue = chat.queue.filter(text => text.startsWith('! '))
+  input.value = [...mine, input.value].filter(Boolean).join('\n')
+  keepDraft()
+}
+
 $('composer').onsubmit = event => {
   event.preventDefault()
   const text = input.value
   input.value = ''
+  keepDraft()
   submit(text)
 }
 input.onkeydown = event => {
@@ -240,8 +272,8 @@ input.onkeydown = event => {
   }
 }
 $('card').onclick = event => { if (event.target === $('card') || event.target === $('tools')) input.focus() }
-$('stop').onclick = () => running?.abort()
-addEventListener('keydown', event => { if (event.key === 'Escape' && !event.isComposing && !event.defaultPrevented) running?.abort() })
+$('stop').onclick = stop
+addEventListener('keydown', event => { if (event.key === 'Escape' && !event.isComposing && !event.defaultPrevented) stop() })
 
 // --- account
 
