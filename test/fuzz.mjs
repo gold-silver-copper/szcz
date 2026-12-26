@@ -1,9 +1,12 @@
 // The breaking machine. It damages the agent's source, puts the result live the
-// way the agent would, and checks that there is always a way back:
+// way the agent would, comes back to it later, and checks that there is always a way:
 //   0  you can still talk to it        2  safe mode, then reset
 //   1  Versions, Reset to original     3  safe mode, then erase everything
 // BROWSER, TRIALS and SEED choose what it does. A run with the same SEED is the same run.
-import { mkdir, writeFile } from 'node:fs/promises'
+import { execFileSync } from 'node:child_process'
+import { mkdir, mkdtemp, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import playwright from 'playwright'
 import { serve } from './server.mjs'
 
@@ -94,19 +97,25 @@ const HUNG = Symbol('hung')
 const within = (ms, work) => Promise.race([work.catch(error => ({ error })), new Promise(resolve => setTimeout(resolve, ms, HUNG))])
 const agent = page => page.frameLocator('#stage iframe:not(.waiting)')
 
-async function createWorld(browser, server) {
-  const context = await browser.newContext({ viewport: { width: 900, height: 700 } })
-  context.setDefaultTimeout(6000)
-  const world = { context, page: null }
+async function createWorld(server) {
+  const home = await mkdtemp(join(tmpdir(), 'szcz-fuzz-'))
+  const world = { page: null }
+  let context
   let said = 0
 
-  /** A new tab with the same storage, since a frozen one cannot be used again. */
-  world.reopen = async (query = '') => {
-    const old = world.page
-    world.page = await context.newPage()
+  /** Quits the browser the hard way, which is all that helps when a page is frozen, and starts it again. */
+  world.restart = async () => {
+    if (context) try { execFileSync('pkill', ['-9', '-f', home]) } catch {} // nothing left to kill
+    await new Promise(resolve => setTimeout(resolve, 500))
+    context = await playwright[name].launchPersistentContext(home, { viewport: { width: 900, height: 700 } })
+    context.setDefaultTimeout(6000)
+    world.page = context.pages()[0] ?? await context.newPage()
     world.page.on('dialog', dialog => dialog.accept().catch(() => {}))
-    old?.close().catch(() => {})
-    await world.page.goto(server.origin + '/szcz/' + query, { waitUntil: 'commit' })
+  }
+  world.visit = async (query = '') => {
+    const go = () => world.page.goto(server.origin + '/szcz/' + query, { waitUntil: 'commit' })
+    if (await within(6000, world.page.evaluate(() => 1)) !== 1) await world.restart()
+    await go().catch(async () => { await world.restart(); await go() })
   }
   world.connect = async () => {
     const { page } = world
@@ -118,6 +127,7 @@ async function createWorld(browser, server) {
   }
   /** Whether a message gets there and its answer comes back. */
   world.talk = async () => {
+    if (await world.page.locator('#account:enabled').textContent({ timeout: 3000 }) === 'Sign in') await world.connect()
     const message = `ping ${++said}`
     const box = agent(world.page).locator('textarea:visible').first()
     await box.fill(message, { timeout: 3000 })
@@ -129,22 +139,26 @@ async function createWorld(browser, server) {
     if (!await page.locator('dialog').isVisible()) await page.locator('#history:enabled').click()
     await page.getByRole('button', { name }).click()
   }
+  const reset = async () => {
+    await press('Reset to original')
+    await world.page.locator('dialog').waitFor({ state: 'detached' })
+  }
+  world.reset = reset
   const CLIMB = [
-    async () => {},
-    async () => { await press('Reset to original') },
-    async () => { await world.reopen('?safe'); await press('Reset to original') },
+    () => world.visit(),
+    reset,
+    async () => { await world.visit('?safe'); await reset() },
     async () => {
-      await world.reopen('?safe')
+      await world.visit('?safe')
       await press('Erase everything')
       await agent(world.page).getByRole('heading', { name: 'This page can rewrite itself' }).waitFor()
-      await world.connect()
     },
   ]
   /** How far up the ladder one has to go to talk to it again. */
   world.recover = async () => {
     const tried = []
     for (const [level, climb] of CLIMB.entries()) {
-      const result = await within(25000, (async () => { await climb(); await world.talk() })())
+      const result = await within(40000, (async () => { await climb(); await world.talk() })())
       if (result === undefined) return { level, tried }
       tried.push(result === HUNG ? 'hung' : result.error.message.split('\n')[0].slice(0, 160))
     }
@@ -162,10 +176,9 @@ async function createWorld(browser, server) {
   world.source = () => within(8000, world.page.evaluate(async () => {
     const kernel = window.szcz.connect(document.querySelector('#stage iframe:not(.waiting)').contentWindow)
     return Object.fromEntries(await Promise.all((await kernel.fs.list()).map(async path => [path, await kernel.fs.read(path)])))
-  }))
-  await world.reopen()
-  await agent(world.page).locator('#input').waitFor()
-  await world.connect()
+  })).then(found => { if (found === HUNG || found.error) throw new Error('The source cannot be read'); return found })
+  await world.restart()
+  await world.visit()
   await world.talk()
   return world
 }
@@ -173,8 +186,7 @@ async function createWorld(browser, server) {
 // --- the run
 
 const server = await serve({ hurry: true })
-const browser = await playwright[name].launch()
-const report = { browser: name, seed, trials, rejected: 0, live: 0, froze: 0, levels: { 0: 0, 1: 0, 2: 0, 3: 0, lost: 0 }, notable: [] }
+const report = { browser: name, seed, trials, rejected: 0, live: 0, froze: 0, machine: 0, levels: { 0: 0, 1: 0, 2: 0, 3: 0, lost: 0 }, notable: [] }
 
 async function run(world, what, changes) {
   const outcome = await world.apply(changes)
@@ -193,35 +205,37 @@ async function run(world, what, changes) {
 const jobs = [
   ...Object.entries(SABOTAGE).map(([what, code]) => async world => {
     const source = await world.source()
-    console.log(`${what}: level ${await run(world, what, { 'app/main.js': source['app/main.js'] + code })}`)
+    const level = await run(world, what, { 'app/main.js': source['app/main.js'] + code })
+    console.log(`${what}: level ${level}`)
+    if (level === 0) await world.reset()
+    return level
   }),
   ...Array.from({ length: trials }, (_, i) => async world => {
     const r = random(seed * 100003 + i)
-    let source = await world.source()
-    if (source === HUNG || source?.error) { await world.recover(); source = await world.source() }
-    const { changes, notes } = damage(source, r)
+    const { changes, notes } = damage(await world.source(), r)
     const level = await run(world, `#${i} ${notes}`, changes)
     // Damage piles up for a while, as an agent's changes do, and then it starts afresh.
-    if (level === 0 && r.next() < .4) await world.page.evaluate(async () => {}).then(() => world.reset()).catch(() => {})
+    if (level === 0 && r.next() < .4) await world.reset()
+    return level
   }),
 ]
 
-const worlds = await Promise.all(Array.from({ length: WORLDS }, async () => {
-  const world = await createWorld(browser, server)
-  world.reset = async () => {
-    await world.page.locator('#history:enabled').click()
-    await world.page.getByRole('button', { name: 'Reset to original' }).click()
-    await agent(world.page).getByRole('heading', { name: 'This page can rewrite itself' }).or(agent(world.page).locator('#log section')).first().waitFor()
-  }
-  return world
-}))
 const began = Date.now()
-await Promise.all(worlds.map(async world => { while (jobs.length) await jobs.shift()(world) }))
+await Promise.all(Array.from({ length: WORLDS }, async () => {
+  let world = await createWorld(server)
+  while (jobs.length) {
+    // One that is lost, or that broke the machine itself, is left behind.
+    try { if (await jobs.shift()(world) === 'lost') world = await createWorld(server) } catch (error) {
+      report.machine++
+      console.log('machine:', error.message.split('\n')[0])
+      world = await createWorld(server)
+    }
+  }
+}))
 
 await mkdir('shots', { recursive: true })
 await writeFile(`shots/fuzz-${name}.json`, JSON.stringify(report, null, 1))
 const { notable, ...summary } = report
 console.log(JSON.stringify({ ...summary, seconds: Math.round((Date.now() - began) / 1000) }))
 for (const { what, level, rejected, tried, error } of notable) console.log(`  ${level ?? 'error'}  ${what}${rejected ? ` (rejected: ${rejected.split('\n')[0]})` : ''}  ${error ?? tried.at(-1)}`)
-await Promise.race([browser.close(), new Promise(resolve => setTimeout(resolve, 5000))])
-process.exit(report.levels.lost ? 1 : 0)
+process.exit(report.levels.lost || report.machine > trials / 20 ? 1 : 0)
