@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdir, mkdtemp } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, afterEach, before, beforeEach, test } from 'node:test'
@@ -201,7 +201,7 @@ test('code runs in the page and in a worker', async () => {
   await agent().getByText('Ran.').waitFor()
   await agent().locator('#shown').waitFor()
   const results = last(server.mock.requests).messages.filter(message => message.role === 'tool').map(message => message.content)
-  assert.equal(results[0], 'hi\n12')
+  assert.equal(results[0], `hi\n${JSON.parse(await readFile('seed/manifest.json', 'utf8')).length}`)
   assert.match(results[1], /undefined[^]*from worker/)
 })
 

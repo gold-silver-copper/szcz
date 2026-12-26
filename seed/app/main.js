@@ -83,8 +83,8 @@ function follow(change) {
 
 async function draw() {
   view.clear()
+  chat.transcript.forEach(view.entry) // at once: an entry that comes in between would be drawn twice
   if (document.activeElement !== $('notes')) $('notes').value = await memory(kernel)
-  chat.transcript.forEach(view.entry)
   const index = await chats()
   $('chats').replaceChildren(...index.map(({ id, title, time }) => element('li', {},
     element('a', { href: kernel.route.href(id), target: '_top', textContent: title }),
