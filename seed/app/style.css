@@ -111,6 +111,7 @@ figure { margin: 0; }
 .step[data-state=done] i { background: var(--green); }
 .step[data-state=failed] i { background: var(--red); }
 .step b { font-weight: 600; }
+.step :is(b, time, .added, .removed) { flex: none; }
 .step time { margin-left: auto; color: var(--grey); }
 .added { color: var(--green); }
 .removed { color: var(--red); }
