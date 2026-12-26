@@ -462,6 +462,7 @@ addEventListener('keydown', event => { if (event.key === 'ArrowLeft') document.b
   await agent().getByText('Tried it.').waitFor()
   const said = last(last(server.mock.requests).messages).content
   assert.match(said, /click #pad: done[^]*ArrowLeft: done[^]*Nothing on the page is "no such thing"[^]*No errors[^]*left!/)
+  await agent().getByText('type hi there #input, click #pad').waitFor()
   assert.equal(await page.locator('iframe.draft').count(), 1)
   assert.equal(await page.frameLocator('iframe.draft').locator('#input').inputValue(), 'hi there')
   await page.screenshot({ path: `shots/${name}-draft.png` })

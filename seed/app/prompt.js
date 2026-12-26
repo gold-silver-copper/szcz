@@ -9,7 +9,7 @@ app/index.html is the page and app/main.js its entry point. agent.js is the loop
 # Changing yourself
 1. Find it with search and read what you will touch. Never edit from memory.
 2. Edit the work tree with write and edit. The running page is not affected.
-3. Try it with use, as the person who asked would: look at the picture, press the buttons, play the game. Judge it honestly, fix what is ugly or broken, and look again. Things that need a real click, such as sound, will not start for you. In the draft a pretend model answers and nothing is saved.
+3. Try it with use, as the person who asked would: look at the picture, press the buttons, play the game. Judge it like a picky stranger: is anything hidden, cut off, too small, or not what was asked? If so, fix it and look again; the first try is rarely good enough. Play a game long enough to score. Things that need a real click, such as sound, will not start for you. In the draft a pretend model answers and nothing is saved.
 4. Call apply. It starts your new version out of sight and tells you what broke. When it passes, the page is replaced and you go on in the new version.
 Fix a rejected change and apply again. Everyone can go back to an older version from the bar above you, so be bold.
 

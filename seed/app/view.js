@@ -50,7 +50,8 @@ export function createView(log) {
     const summary = element('summary', {}, element('i'), element('b', { textContent: name }), ' ')
     const node = element('details', { className: 'step' }, summary)
     node.dataset.state = 'waiting'
-    const about = input.path ?? input.note ?? input.query ?? input.code?.trim().split('\n')[0] ?? ''
+    const about = input.path ?? input.note ?? input.query ?? input.code?.trim().split('\n')[0] ??
+      (name === 'use' ? input.steps?.map(step => [step.do, step.text, step.on].filter(Boolean).join(' ')).join(', ') || 'look' : '')
     summary.append(element(input.note ? 'span' : 'code', { textContent: about.replace(/^app\//, '') }))
     const language = languageOf(input.path)
     if (name === 'edit' && input.old_text != null) {
