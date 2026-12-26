@@ -146,10 +146,14 @@ async function createWorld(server) {
     if (new URL(page.url()).search !== '?safe' && !await page.locator('dialog').isVisible()) await page.locator('#history:enabled').click()
     await page.getByRole('button', { name }).click()
   }
-  const reset = async () => {
-    await press('Reset to original')
+  /** Presses a button that reloads the page, and waits for the new one: the old one is still there for a moment. */
+  const replace = async name => {
+    await world.page.evaluate(() => { window.old = true })
+    await press(name)
+    await world.page.waitForFunction(() => !window.old && document.querySelector('#stage iframe:not(.waiting)'))
     await agent(world.page).locator('#input').waitFor()
   }
+  const reset = () => replace('Reset to original')
   world.reset = reset
   const CLIMB = [
     () => world.visit(),
@@ -158,8 +162,7 @@ async function createWorld(server) {
     async () => {
       await world.visit('?safe')
       await world.page.locator('dialog').waitFor()
-      await press('Erase everything')
-      await agent(world.page).getByRole('heading', { name: 'This page can rewrite itself' }).waitFor()
+      await replace('Erase everything')
     },
   ]
   /** How far up the ladder one has to go to talk to it again. */
@@ -198,14 +201,14 @@ const report = { browser: name, seed, trials, rejected: 0, live: 0, froze: 0, ma
 
 async function run(world, what, changes) {
   const outcome = await world.apply(changes)
-  if (outcome?.problem) report.rejected++
+  if (outcome.error) throw outcome.error // it was not damaged, so there is nothing to learn
+  if (outcome.problem) report.rejected++
   else if (outcome === HUNG) report.froze++
   else report.live++
-  if (outcome?.error) report.notable.push({ what, error: outcome.error.message.split('\n')[0].slice(0, 200) })
-  if (outcome?.problem === undefined) await new Promise(resolve => setTimeout(resolve, 600)) // let delayed trouble happen
+  if (outcome.problem === undefined) await new Promise(resolve => setTimeout(resolve, 600)) // let delayed trouble happen
   const { level, tried } = await world.recover()
   report.levels[level]++
-  if (level) report.notable.push({ what, level, tried, rejected: outcome?.problem?.slice(0, 200), changes })
+  if (level) report.notable.push({ what, level, tried, rejected: outcome.problem?.slice(0, 200), changes })
   if (level === 'lost') console.log('LOST', what, tried)
   return level
 }
@@ -246,5 +249,5 @@ await mkdir('shots', { recursive: true })
 await writeFile(`shots/fuzz-${name}.json`, JSON.stringify(report, null, 1))
 const { notable, ...summary } = report
 console.log(JSON.stringify({ ...summary, seconds: Math.round((Date.now() - began) / 1000) }))
-for (const { what, level, rejected, tried, error } of notable) console.log(`  ${level ?? 'error'}  ${what}${rejected ? ` (rejected: ${rejected.split('\n')[0]})` : ''}  ${error ?? tried.at(-1)}`)
-process.exit(report.levels.lost || report.machine > trials / 20 ? 1 : 0)
+for (const { what, level, rejected, tried } of notable) console.log(`  ${level}  ${what}${rejected ? ` (rejected: ${rejected.split('\n')[0]})` : ''}  ${tried.at(-1)}`)
+process.exit(report.levels.lost || report.machine > 2 + trials / 50 ? 1 : 0)
