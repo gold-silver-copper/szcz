@@ -36,15 +36,13 @@ body[data-state] #field { opacity: .22; }
 #input::placeholder { color: var(--grey); }
 select { max-width: 45%; }
 #composer :is(select, button):hover, #chats a:hover { color: var(--fox); }
-#stop { margin-left: auto; }
-#send { margin-left: auto; color: var(--fox); font-weight: 700; }
-#stop + #send { margin-left: 0; }
+#context { margin-right: auto; }
+#send { color: var(--fox); font-weight: 700; }
 body:not([data-state]) :is(#status, #stop) { display: none; }
-body:not([data-state]) #send { margin-left: auto; }
 
 #chats { display: none; margin: 1.5rem 0 3rem; padding: 0 1.1rem; list-style: none; font-size: .88rem; }
 .home #chats { display: block; }
-#chats a { display: block; padding: .2rem 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--grey); text-decoration: none; }
+#chats a { display: block; width: fit-content; max-width: 100%; padding: .2rem .4rem; margin-left: -.4rem; background: #030909cc; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--grey); text-decoration: none; }
 
 /* --- the chat */
 
