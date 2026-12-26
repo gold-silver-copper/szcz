@@ -37,6 +37,8 @@ OpenAI lets open-source apps use a plan only from the user's own computer: it se
 
 Edits go to a work tree. To go live, a version has to start in a hidden frame without errors and hold a short conversation there, with the kernel playing the model. If it then fails to start for real, the kernel goes back one version. **Versions** restores, exports, imports and resets. If a version freezes the page, add `?safe` to the address: nothing runs until you pick another. **Erase everything** is the last way out.
 
+Every creature is a szcz of its own, with its own database: body, chats and versions. **Split in two** makes a copy that goes its own way, and **Copy as a link** puts the files that differ from the original in the address, so nothing is uploaded. A creature from a link has to pass the same test start as any other change.
+
 ## Security
 
 The agent runs code in the page, on the same origin as the kernel. That is what lets it use every web API, and it also means the kernel is a guard against accidents, not against hostile code. Code that sets out to steal your credentials could do so. Use keys with a spending limit, and import only versions you trust.

@@ -1,4 +1,5 @@
 import * as store from './store.js'
+import { address, creatures, here } from './creatures.js'
 import { guessProvider, PROVIDERS } from './accounts.js'
 
 const PLAN_SETTINGS = 'https://chatgpt.com/settings/usage'
@@ -106,6 +107,23 @@ export const welcome = () => dialog('You’re using your ChatGPT plan', '', atte
   h('p', {}, 'Requests in szcz count towards your ChatGPT plan. You can set a limit in ', link(PLAN_SETTINGS, 'ChatGPT settings'), '.'),
   button('Got it', () => attempt(() => {})),
 ])
+
+export const creaturesPanel = ({ rename, split, link: egg, remove }) => dialog('Creatures', '', attempt => {
+  const reopen = () => creaturesPanel({ rename, split, link: egg, remove })
+  return [
+    h('p', { textContent: 'Each is a szcz of its own, with its own body, chats and versions.' }),
+    h('ul', {}, ...creatures().map(({ id, name }) => h('li', {}, id === here ? h('b', { textContent: name }) : h('a', { href: address(id), textContent: name }), ' ',
+      ...id === here
+        ? ['(this one) ', button('Rename', () => { const next = prompt('Its name', name)?.trim(); if (next) { rename(id, next); reopen() } })]
+        : [button('Release', () => { if (confirm(`Delete ${name}, with its chats and versions? This cannot be undone.`)) attempt(async () => { await remove(id); setTimeout(reopen) }) }, { ariaLabel: `Release ${name}` })]))),
+    h('p', {}, button('Split in two', () => attempt(split)), ' A copy that goes its own way. Chats stay here.'),
+    h('p', {}, button('Copy as a link', () => attempt(async () => {
+      const url = await egg()
+      await navigator.clipboard.writeText(url)
+      toast(url.length > 30000 ? 'Copied. It is a very long link, so some apps may cut it off; Versions has Export.' : 'Copied. Whoever opens the link gets their own copy, without your chats or keys.')
+    })), ' To send it to someone.'),
+  ]
+})
 
 async function exportLive() {
   const files = Object.fromEntries(await store.tree('live'))

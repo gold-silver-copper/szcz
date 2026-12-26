@@ -39,9 +39,9 @@ async function networkFirst(request, url) {
 }
 
 async function fromTree(path) {
-  const slash = path.indexOf('/')
-  const name = path.slice(slash + 1)
-  const tree = await readTree(path.slice(0, slash))
+  const [database, which, ...rest] = path.split('/')
+  const name = rest.join('/')
+  const tree = await readTree(database, which)
   let text = tree?.get(name)
   if (text === undefined) return new Response('No such file: ' + name, { status: 404 })
   const extension = name.split('.').pop().toLowerCase()
@@ -49,9 +49,9 @@ async function fromTree(path) {
   return new Response(text, { headers: { 'content-type': `${TYPES[extension] ?? 'text/plain'}; charset=utf-8`, 'cache-control': 'no-store' } })
 }
 
-function readTree(name) {
+function readTree(database, name) {
   return new Promise((resolve, reject) => {
-    const open = indexedDB.open('szcz')
+    const open = indexedDB.open(database)
     open.onupgradeneeded = () => open.transaction.abort() // the kernel creates the database, not us
     open.onerror = () => reject(open.error)
     open.onsuccess = () => {

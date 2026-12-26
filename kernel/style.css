@@ -34,7 +34,7 @@ dialog time { color: var(--grey); font-size: .85rem; }
 dialog a { color: var(--fox); text-underline-offset: .2em; }
 dialog pre { padding: .7rem .9rem; background: var(--page); font: .85rem ui-monospace, Menlo, Consolas, monospace; user-select: all; white-space: pre-wrap; }
 dialog ul { list-style: none; margin: 0; padding: 0; }
-dialog ul b { display: inline-block; min-width: 9rem; }
+dialog ul :is(b, a) { display: inline-block; min-width: 9rem; }
 /* Dots without a password field, which browsers would offer to save as a login. */
 .secret { -webkit-text-security: disc; }
 dialog .secret { width: min(15rem, 60vw); }

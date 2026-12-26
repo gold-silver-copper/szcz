@@ -503,6 +503,58 @@ test('stopping gives back what was waiting, says so, and a draft survives a relo
   assert.equal(await agent().locator('#input').inputValue(), 'later')
 })
 
+test('creatures split, go their own way, and travel as a link', async () => {
+  const colour = () => agent().locator('body').evaluate(body => getComputedStyle(body).backgroundColor)
+  const change = async rgb => {
+    server.mock.script = [
+      { calls: [['write', { path: 'app/skin.js', content: `document.body.style.backgroundColor = '${rgb}'\n` }], ...await agent().locator('body').evaluate(() => Boolean(window.skinned)) ? [] : [['edit', { path: 'app/main.js', old_text: "import { createMenu } from './commands.js'", new_text: "import { createMenu } from './commands.js'\nimport './skin.js'\nwindow.skinned = true" }]], ['apply', { note: rgb }]] },
+      { text: `Now ${rgb}.` },
+    ]
+    await say('change colour')
+    await agent().getByText(`Now ${rgb}.`).waitFor()
+  }
+  const panel = () => page.locator('#creatures:enabled').click()
+  await open()
+  await connect()
+  await change('rgb(1, 2, 3)')
+  const first = page.url()
+
+  await panel()
+  await page.getByRole('button', { name: 'Split in two' }).click()
+  await page.waitForURL(/creature=/)
+  await agent().getByRole('heading', { name: 'self-modifying coding agent' }).waitFor()
+  assert.equal(await colour(), 'rgb(1, 2, 3)', 'the copy has the same body')
+  assert.equal(await page.locator('#creatures').textContent(), 'szcz II')
+  assert.equal(await agent().locator('#earlier').isVisible(), false, 'and none of the chats')
+  await change('rgb(4, 5, 6)')
+  await panel()
+  await page.screenshot({ path: `shots/${name}-creatures.png` })
+  await page.getByRole('link', { name: 'szcz', exact: true }).last().click()
+  await page.waitForURL(url => !url.search)
+  await agent().locator('#input').waitFor()
+  assert.equal(await colour(), 'rgb(1, 2, 3)', 'the first one did not change')
+  await page.goto(first)
+  await agent().getByText('Now rgb(1, 2, 3).').waitFor()
+
+  await page.evaluate(() => { navigator.clipboard.writeText = async text => { window.copied = text } })
+  await panel()
+  await page.getByRole('button', { name: 'Copy as a link' }).click()
+  await page.waitForFunction(() => window.copied)
+  const url = await page.evaluate(() => window.copied)
+  assert.ok(url.length < 3000, `a link of ${url.length} characters`)
+  const elsewhere = await browser.newContext()
+  try {
+    page = await elsewhere.newPage()
+    const asked = []
+    page.on('dialog', dialog => { asked.push(dialog.message()); return dialog.accept() })
+    await page.goto(url)
+    await page.waitForURL(/creature=/)
+    await page.waitForFunction(() => document.querySelector('#stage iframe:not(.waiting)')?.contentWindow.skinned)
+    assert.equal(await colour(), 'rgb(1, 2, 3)')
+    assert.match(asked[0], /Only let it in if you trust/)
+  } finally { await elsewhere.close() }
+})
+
 test('a hosted page explains how to use a ChatGPT plan', async () => {
   await open()
   assert.equal(await page.locator('dialog').count(), 0, 'nothing pops up on arrival')

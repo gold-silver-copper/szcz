@@ -2,8 +2,9 @@
 // changes before they go live, keeps versions, and holds the credentials.
 import * as store from './store.js'
 import { createAccounts } from './accounts.js'
+import * as nest from './creatures.js'
 import { playModel, rehearse, sleep } from './rehearsal.js'
-import { focusAgent, signInPanel, toast, versionsPanel, welcome } from './panels.js'
+import { creaturesPanel, focusAgent, signInPanel, toast, versionsPanel, welcome } from './panels.js'
 
 const START_MS = 10000
 const ANSWER_MS = 4000
@@ -103,7 +104,7 @@ function openFrame(mode) {
   const frame = { el, mode, errors: [], play: mode === 'probe' ? playModel(accounts.status()) : null }
   frame.ready = new Promise(resolve => { frame.markReady = () => resolve(true) })
   frame.failed = new Promise(resolve => { frame.fail = resolve })
-  el.src = `./vfs/${mode === 'probe' ? 'work' : 'live'}/app/index.html`
+  el.src = `./vfs/${nest.databaseOf(nest.here)}/${mode === 'probe' ? 'work' : 'live'}/app/index.html`
   frames.add(frame)
   stage.append(el)
   return frame
@@ -220,10 +221,36 @@ const panelActions = {
   /** The last way out: like a first visit. */
   erase: () => replace(async () => {
     for (const frame of [...frames]) closeFrame(frame)
-    await store.erase()
+    await store.erase(nest.creatures().map(({ id }) => id))
     for (const name of Object.keys(localStorage)) if (name.startsWith('szcz.')) localStorage.removeItem(name)
     history.replaceState(null, '', location.pathname)
   }),
+}
+
+const live = async () => { const tree = await store.tree('live'); if (!store.sound(tree)) throw new Error('This one is too broken to copy. Restore a version first.'); return tree }
+const myName = () => nest.creatures().find(({ id }) => id === nest.here).name
+const creatureActions = {
+  rename(id, name) { nest.rename(id, name); showName() },
+  /** A new one with the same body and none of the chats. */
+  split: async () => nest.bear(await nest.lay(`${myName()} II`, await live(), await latestSeed())),
+  link: async () => `${location.origin}${location.pathname}#egg=${await nest.lay(myName(), await live(), await latestSeed())}`,
+  async remove(id) { await store.erase([id]); nest.forget(id) },
+}
+const showName = () => { document.getElementById('creatures').textContent = myName() }
+
+/** Brings a new creature to life, if this page was opened for one. */
+async function hatch() {
+  const egg = nest.takeEgg()
+  if (!egg) return false
+  try {
+    const { name, tree } = await nest.hatch(egg, await latestSeed(), store.normalise)
+    nest.rename(nest.here, name)
+    showName()
+    if (!store.changes(await store.tree('live'), tree).length) return false
+    say('It is hatching…')
+    await panelActions.install('Hatched', tree)
+    return true
+  } catch (error) { toast(`It did not hatch, so this is a plain szcz. ${error.message}`); return false }
 }
 
 /** Site updates reach people who changed nothing; everyone else can reset to get them. */
@@ -259,14 +286,21 @@ async function start() {
   accounts = await createAccounts(showAccount)
   document.getElementById('account').onclick = () => signInPanel(accounts)
   document.getElementById('history').onclick = () => versionsPanel(panelActions)
-  for (const id of ['account', 'history']) document.getElementById(id).disabled = false // a click before this would be lost
+  document.getElementById('creatures').onclick = () => creaturesPanel(creatureActions)
+  showName()
+  for (const id of ['account', 'history', 'creatures']) document.getElementById(id).disabled = false // a click before this would be lost
   await accounts.finishOpenRouter().catch(error => toast(error.message))
   showAccount()
   // The way back in when a version freezes the page or ruins the database: nothing is opened until you say so.
   if (new URLSearchParams(location.search).has('safe')) {
-    history.replaceState(null, '', location.pathname + location.hash)
+    history.replaceState(null, '', nest.address() + location.hash)
     say('The agent is not running. Restore a version, or reload to start the current one.')
     return versionsPanel(panelActions)
+  }
+  const egg = /^#egg=([\w-]+)$/.exec(location.hash)?.[1]
+  if (egg) {
+    history.replaceState(null, '', nest.address())
+    if (confirm('Someone sent you a creature. Its code will run in your browser and can use the account you are signed in to. Only let it in if you trust who sent it. Hatch it?')) return nest.bear(egg)
   }
   if (!await store.tree('live')) await store.plant('Original', await latestSeed())
   if (localStorage.getItem(TESTING)) {
@@ -274,6 +308,7 @@ async function start() {
     notice = 'The last test start never finished: the changed code froze the page, or the page was closed. It did not go live, and is still in the work tree. Look for an endless loop before you apply it again, or call kernel.fs.revert().'
     toast('The last change never finished its test, so it did not go live.')
   }
+  if (await hatch()) return
   await boot()
   if (accounts.event?.kind === 'new') welcome()
   else if (accounts.event?.kind === 'error') signInPanel(accounts, accounts.event.message)

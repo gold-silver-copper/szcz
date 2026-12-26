@@ -1,8 +1,10 @@
 // A tree is a Map of path -> text. `work` is what the agent edits, `live` is what
 // runs, `seed` is what the site shipped. Snapshots are versions of `live`.
+import { databaseOf, here } from './creatures.js'
+
 let opening
 const open = () => opening ??= new Promise((resolve, reject) => {
-  const request = indexedDB.open('szcz', 1)
+  const request = indexedDB.open(databaseOf(here), 1)
   request.onupgradeneeded = () => {
     request.result.createObjectStore('trees')
     request.result.createObjectStore('kv')
@@ -91,9 +93,9 @@ export const stepBack = () => everything(async (trees, snapshots, kv) => {
 })
 
 /** Deletes all of it, even if it cannot be opened any more. */
-export async function erase() {
-  (await opening?.catch(() => null))?.close()
-  await done(indexedDB.deleteDatabase('szcz'))
+export async function erase(ids) {
+  if (ids.includes(here)) (await opening?.catch(() => null))?.close()
+  for (const id of ids) await done(indexedDB.deleteDatabase(databaseOf(id)))
 }
 
 export function normalise(path) {
