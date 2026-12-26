@@ -58,7 +58,7 @@ test('the agent rewrites itself and carries on in the new version', async () => 
   await connect()
   server.mock.script = [
     { calls: [['read', { path: 'app/style.css' }]] },
-    { calls: [['write', { path: 'app/extra.js', content: "document.body.style.backgroundColor = 'rgb(1, 2, 3)'\n" }], ['edit', { path: 'app/main.js', old_text: "import { run } from './agent.js'", new_text: "import { run } from './agent.js'\nimport './extra.js'" }], ['apply', { note: 'Go dark' }]] },
+    { calls: [['write', { path: 'app/extra.js', content: "document.body.style.backgroundColor = 'rgb(1, 2, 3)'\n" }], ['edit', { path: 'app/main.js', old_text: "import { createMenu } from './commands.js'", new_text: "import { createMenu } from './commands.js'\nimport './extra.js'" }], ['apply', { note: 'Go dark' }]] },
     { text: '<p>I am <strong>dark</strong> now.' },
   ]
   await say('go dark')
@@ -314,7 +314,7 @@ test('API keys: you choose the provider, see its answer, and switch between them
 })
 
 test('a long chat makes room for itself', async () => {
-  server.mock.context = 12000
+  server.mock.context = 10000
   await open()
   await connect()
   const long = `<p>${'fox '.repeat(4000)}</p>`

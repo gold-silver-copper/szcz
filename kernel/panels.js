@@ -52,8 +52,9 @@ export function signInPanel(accounts, message = '') {
     active ? 'in use' : h('button', { type: 'button', textContent: 'Use', ariaLabel: `Use ${label}`, onclick: () => { use(); box.close() } }), ' ',
     h('button', { type: 'button', textContent: word, ariaLabel: `${word} ${label}`, onclick: async () => { box.close(); await end() } })))
 
+  const taken = accounts.saved().map(({ name }) => name)
   const provider = h('select', { id: 'provider' }, Object.entries(PROVIDERS).filter(([, { keys }]) => keys).map(([name, { label }]) => new Option(label, name)))
-  const key = h('input', { type: 'password', id: 'key', autocomplete: 'off', required: true })
+  const key = h('input', { id: 'key', className: 'secret', autocomplete: 'off', spellcheck: false, required: true })
   const getKey = h('a', { target: '_blank', rel: 'noopener' })
   const connect = h('button', {})
   const showProvider = () => {
@@ -62,11 +63,12 @@ export function signInPanel(accounts, message = '') {
     getKey.textContent = `Get a ${label} key`
     connect.textContent = `Connect ${label}`
   }
+  provider.value = [...provider.options].find(({ value }) => !taken.includes(value))?.value ?? provider.value
   provider.onchange = showProvider
   key.oninput = () => { provider.value = guessProvider(key.value.trim()) ?? provider.value; showProvider() }
   showProvider()
   const base = h('input', { id: 'base', type: 'url', placeholder: 'http://localhost:11434/v1', required: true })
-  const baseKey = h('input', { id: 'base-key', type: 'password', placeholder: 'if it needs one', autocomplete: 'off' })
+  const baseKey = h('input', { id: 'base-key', className: 'secret', placeholder: 'if it needs one', autocomplete: 'off' })
 
   const box = dialog('What powers szcz',
     error,
