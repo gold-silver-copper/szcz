@@ -144,7 +144,9 @@ test('a test start that never finished is reported', async () => {
   await page.getByText('never finished its test').waitFor()
   await say('go on')
   await agent().getByText('I see.').waitFor()
-  assert.match(JSON.stringify(last(server.mock.requests).messages), /last test start never finished/)
+  const { messages } = last(server.mock.requests)
+  assert.match(messages.at(-2).content, /last test start never finished/)
+  assert.equal(messages.at(-1).content, 'go on')
 })
 
 test('the rehearsal speaks the language of every provider', async () => {
