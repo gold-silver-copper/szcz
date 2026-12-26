@@ -38,32 +38,44 @@ export class ModelError extends Error {
   constructor(message, code) { super(message); this.name = 'ModelError'; this.code = code }
 }
 
-const failure = (error, fallback) => new ModelError(error?.message ?? fallback, error?.code ?? error?.type)
+const failure = (error, fallback) => new ModelError(error?.message ?? (typeof error === 'string' ? error : fallback), error?.code ?? error?.type)
+
+/** Every provider wraps its errors in its own way. */
+const reason = body => { const { error, detail, message, code } = [body].flat()[0] ?? {}; return error ?? (detail || message ? { message: typeof (detail ?? message) === 'string' ? detail ?? message : JSON.stringify(detail ?? message), code } : undefined) }
 
 /** Yields `{ thinking }`, `{ text }` and `{ code }` (a piece of a tool call) as they come, then `{ message }` once, when the reply is complete. */
-export async function* stream({ llm, model, effort, system, tools, transcript, signal }) {
+export async function* stream({ llm, model, effort, system, tools, transcript, signal, onWait }) {
   const { wire, provider, id } = llm.status()
   const from = `${id}:${model}`
   const { build, read } = WIRES[wire]
-  const response = await send(llm, build({ model, effort, system, tools, transcript, from, provider }), signal)
+  const response = await send(llm, build({ model, effort, system, tools, transcript, from, provider }), signal, onWait)
   const message = { role: 'assistant', text: '', calls: [], raw: { from, items: [] } }
   for await (const part of read(sse(response.body), message)) { message.text += part.text ?? ''; yield part }
   yield { message }
 }
 
-async function send(llm, body, signal) {
+/** How many seconds a busy provider asks us to wait, if it says so and it is worth it. */
+function pause(status, message) {
+  const [, minutes = 0, seconds] = /(?:try again|retry) (?:in|after) (?:(\d+)m)?([\d.]+) ?s/i.exec(message) ?? []
+  const wait = Math.ceil(minutes * 60 + Number(seconds)) + 1
+  return status === 429 && wait <= 90 ? wait : null
+}
+
+async function send(llm, body, signal, onWait) {
   for (let attempt = 0; ; attempt++) {
     const response = await llm.request(body, signal)
     if (response.ok) return response
     const text = await response.text()
     let parsed
     try { parsed = JSON.parse(text) } catch {}
-    if (Array.isArray(parsed)) parsed = parsed[0]
-    if (attempt === 2 || ![500, 502, 503, 529].includes(response.status)) {
-      throw failure(parsed?.error, parsed?.detail ? String(parsed.detail) : `The model request failed (${response.status}). ${text.slice(0, 300)}`)
+    const error = failure(reason(parsed), `The model request failed (${response.status}). ${text.slice(0, 300)}`)
+    const asked = pause(response.status, error.message)
+    if (attempt === 2 || (!asked && ![500, 502, 503, 529].includes(response.status))) throw error
+    for (let left = asked ?? 2 ** attempt; left > 0; left--) {
+      onWait?.(left)
+      await new Promise(resolve => setTimeout(resolve, 1000))
+      signal?.throwIfAborted()
     }
-    await new Promise(resolve => setTimeout(resolve, 1000 * 2 ** attempt))
-    signal?.throwIfAborted()
   }
 }
 
@@ -80,7 +92,7 @@ const responses = {
       model, instructions: system, store: false, stream: true,
       // With a plain key, summaries need a verified organisation.
       ...effort && { reasoning: { effort, ...grouped && { summary: 'auto' } } },
-      tools: grouped ? [{ type: 'namespace', name: NAMESPACE, description: 'Read, change and run the code of this web page.', tools: functions }] : functions,
+      ...tools.length && { tools: grouped ? [{ type: 'namespace', name: NAMESPACE, description: 'Read, change and run the code of this web page.', tools: functions }] : functions },
       input: transcript.flatMap(entry => {
         if (entry.role === 'user') return { role: 'user', content: entry.text }
         if (entry.role === 'tool') return { type: 'function_call_output', call_id: entry.id, output: entry.text }
@@ -119,12 +131,13 @@ const chat = {
       model, stream: true,
       ...effort && (provider === 'openrouter' ? { reasoning: { effort } } : { reasoning_effort: effort }),
       ...provider !== 'custom' && { stream_options: { include_usage: true } }, // unknown servers may refuse it
-      tools: tools.map(({ name, description, parameters }) => ({ type: 'function', function: { name, description, parameters } })),
+      ...tools.length && { tools: tools.map(({ name, description, parameters }) => ({ type: 'function', function: { name, description, parameters } })) },
       messages: [{ role: 'system', content: system }, ...transcript.flatMap(entry => {
         if (entry.role === 'user') return { role: 'user', content: entry.text }
         if (entry.role === 'tool') return { role: 'tool', tool_call_id: entry.id, content: entry.text }
         return replay(entry, from) ?? {
           role: 'assistant', content: entry.text || null,
+          ...provider === 'deepseek' && { reasoning_content: '' }, // it insists on the field
           ...entry.calls.length && { tool_calls: entry.calls.map(({ id, name, args }) => ({ id, type: 'function', function: { name, arguments: args } })) },
         }
       })],
@@ -135,14 +148,21 @@ const chat = {
     const reasoning = []
     let finish = null
     let text = ''
+    let thoughts = ''
     for await (const event of events) {
       if (event.error) throw failure(event.error, 'The model failed')
       if (event.usage) message.usage = tokens(event.usage.prompt_tokens, event.usage.completion_tokens, event.usage.prompt_tokens_details?.cached_tokens)
       const choice = event.choices?.[0]
       if (!choice) continue
       const delta = choice.delta ?? {}
-      if (delta.content) { text += delta.content; yield { text: delta.content } }
+      // Mistral sends thinking as a list of parts in place of the text.
+      const parts = Array.isArray(delta.content) ? delta.content : [{ text: delta.content }]
+      for (const part of parts) {
+        if (part.thinking) yield { thinking: [part.thinking].flat().map(piece => piece.text ?? piece).join('') }
+        else if (part.text) { text += part.text; yield { text: part.text } }
+      }
       const thinking = delta.reasoning ?? delta.reasoning_content
+      thoughts += delta.reasoning_content ?? ''
       if (thinking) yield { thinking }
       for (const part of delta.reasoning_details ?? []) mergeReasoning(reasoning, part)
       for (const part of delta.tool_calls ?? []) {
@@ -165,7 +185,7 @@ const chat = {
     const wires = calls.map(call => call.wire)
     for (const wire of wires) wire.id ||= crypto.randomUUID()
     message.calls = wires.map(wire => ({ id: wire.id, name: wire.function.name, args: wire.function.arguments }))
-    message.raw.items = [{ role: 'assistant', content: text || null, ...wires.length && { tool_calls: wires }, ...reasoning.length && { reasoning_details: reasoning } }]
+    message.raw.items = [{ role: 'assistant', content: text || null, ...wires.length && { tool_calls: wires }, ...reasoning.length && { reasoning_details: reasoning }, ...thoughts && { reasoning_content: thoughts } }]
   },
 }
 
@@ -199,7 +219,7 @@ const messages = {
       model, max_tokens: effort ? 32000 : 16000, stream: true,
       ...effort && { thinking: { type: 'adaptive', display: 'summarized' }, output_config: { effort } },
       system: [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }],
-      tools: tools.map(({ name, description, parameters }) => ({ name, description, input_schema: parameters })),
+      ...tools.length && { tools: tools.map(({ name, description, parameters }) => ({ name, description, input_schema: parameters })) },
       messages: turns,
     }
   },

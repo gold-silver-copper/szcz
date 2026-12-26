@@ -2,9 +2,11 @@ import assert from 'node:assert/strict'
 import { access, readdir, readFile } from 'node:fs/promises'
 import test from 'node:test'
 import * as siwc from '../kernel/siwc.js'
-import { guessProvider, listModels, pickModel } from '../kernel/accounts.js'
-import { repair } from '../seed/app/agent.js'
+import { guessProvider, listModels, pickModel, reason } from '../kernel/accounts.js'
+import { repair, run } from '../seed/app/agent.js'
 import { sse, stream } from '../seed/app/ai.js'
+import { fromMarkdown } from '../seed/app/html.js'
+import { compact, contextSize, cutPoint, TOO_LONG, visible } from '../seed/app/compact.js'
 import { json, jwt, keys } from './openai.mjs'
 
 const answers = (body, status) => async url => url.endsWith('jwks.json') ? json(keys) : json(body, status)
@@ -80,7 +82,7 @@ test('refresh rotates the token, and tells dead sessions from outages', async ()
 })
 
 test('keys and models are recognised', () => {
-  assert.deepEqual(['sk-ant-1', 'sk-or-1', 'sk-proj-1', 'AIza1', 'hm'].map(guessProvider), ['anthropic', 'openrouter', 'openai', 'gemini', null])
+  assert.deepEqual(['sk-ant-1', 'sk-or-1', 'sk-proj-1', 'AIza1', 'gsk_1', 'sk-1', 'hm'].map(guessProvider), ['anthropic', 'openrouter', 'openai', 'gemini', 'groq', null, null])
   const levels = ['low', 'high', 'ultra'].map(effort => ({ effort }))
   assert.deepEqual(listModels('chatgpt', { models: [{ slug: 'a', display_name: 'A', visibility: 'list', context_window: 9, supported_reasoning_levels: levels, default_reasoning_level: 'high' }, { slug: 'b', visibility: 'hide' }] }),
     [{ id: 'a', label: 'A', context: 9, efforts: ['low', 'high'], effort: 'high' }])
@@ -182,4 +184,132 @@ test('every shipped file is listed and every listed file exists', async () => {
   const worker = await readFile(at('sw.js'), 'utf8')
   for (const [, path] of worker.match(/const SHELL = \[(.*)\]/)[1].matchAll(/'([^']+)'/g)) await access(at(path))
   for (const name of await readdir(at('kernel'))) assert.ok(worker.includes(`'kernel/${name}'`), name)
+})
+
+test('errors of every provider are readable', async () => {
+  // As answered to a wrong key on 26 December 2026.
+  const bodies = [{ error: { message: 'no' } }, [{ error: { code: 400, message: 'no' } }], { detail: 'no' }, { code: 'invalid-argument', error: 'no' }, { message: 'no' }]
+  assert.deepEqual(bodies.map(reason), Array(5).fill('no'))
+  for (const body of bodies) await assert.rejects(ask({ wire: 'chat' }, json(body, 400)), { message: 'no' })
+})
+
+test('models that cannot chat are left out, whatever the list looks like', () => {
+  const ids = (provider, body) => listModels(provider, body).map(({ id, context }) => [id, context])
+  assert.deepEqual(ids('groq', { data: [{ id: 'whisper-1' }, { id: 'allam', supported_features: ['json_mode'] }, { id: 'qwen', context_window: 9, supported_features: ['tools'] }] }), [['qwen', 9]])
+  assert.deepEqual(ids('mistral', { data: [{ id: 'mistral-embed', capabilities: { function_calling: false } }, { id: 'large', max_context_length: 9, capabilities: { function_calling: true } }] }), [['large', 9]])
+  assert.deepEqual(ids('together', [{ id: 'flux', type: 'image' }, { id: 'llama', type: 'chat', context_length: 9 }]), [['llama', 9]])
+  assert.deepEqual(ids('xai', { data: [{ id: 'grok-9', object: 'model' }, { id: 'grok-imagine-image' }] }), [['grok-9', undefined]])
+})
+
+test('effort levels are read from every list that has them', () => {
+  const first = (provider, model) => { const [{ efforts, effort }] = listModels(provider, { data: [{ id: 'm', ...model }] }); return [efforts, effort] }
+  assert.deepEqual(first('deepseek', { effort: { supported_levels: ['low', 'high', 'max'], default_level: 'high' } }), [['low', 'high', 'max'], 'high'])
+  assert.deepEqual(first('mistral', { reasoning_efforts: ['none', 'high'] }), [['high'], 'high'])
+  assert.deepEqual(first('groq', { id: 'openai/gpt-oss-20b' }), [['low', 'medium', 'high'], 'medium'])
+  assert.deepEqual(first('groq', {}), [[], null])
+  assert.deepEqual(first('anthropic', { capabilities: { effort: { low: { supported: true }, high: { supported: true } }, thinking: { types: { adaptive: { supported: true } } } } }), [['low', 'high'], 'high'])
+})
+
+test('Mistral thinks in parts', async () => {
+  const { message } = await ask({ wire: 'chat' }, events({ choices: [{ delta: { content: [{ type: 'thinking', thinking: [{ type: 'text', text: 'hm' }] }] } }] }, { choices: [{ delta: { content: 'oui' }, finish_reason: 'stop' }] }))
+  assert.equal(message.text, 'oui')
+})
+
+test('DeepSeek gets its thinking back', async () => {
+  const { message } = await ask({ wire: 'chat', provider: 'deepseek' }, events({ choices: [{ delta: { reasoning_content: 'hm', content: 'a' }, finish_reason: 'stop' }] }))
+  assert.equal(message.raw.items[0].reasoning_content, 'hm')
+})
+
+// --- compaction
+
+const words = (count, word = 'word') => `${word} `.repeat(count * 4 / (word.length + 1)).trim() // about `count` tokens
+const said = (text, more) => ({ role: 'assistant', text, calls: [], ...more })
+/** A model that answers from a list. Strings are text; functions make the whole response. */
+function scripted(...answers) {
+  const bodies = []
+  return { bodies, status: () => ({ wire: 'chat', provider: 'custom', id: 'x' }), request: async body => {
+    bodies.push(body)
+    const next = answers.shift()
+    return typeof next === 'function' ? next() : events({ choices: [{ delta: { content: next }, finish_reason: 'stop' }] })
+  } }
+}
+const SUMMARY = 'Goal: a fox. Next: draw the tail.'
+
+test('the cut never separates a step from its result', () => {
+  const calls = [{ id: '1', name: 'read', args: '{}' }]
+  const transcript = [{ role: 'user', text: words(100) }, said('', { calls }), { role: 'tool', id: '1', name: 'read', text: words(500) }, { role: 'user', text: words(10) }]
+  assert.equal(cutPoint(transcript, 5), 3)
+  assert.equal(cutPoint(transcript, 200), 3)
+  assert.equal(cutPoint(transcript.slice(0, 3), 200), 1)
+  assert.equal(cutPoint(transcript, 5000), -1)
+})
+
+test('compacting keeps the end, lists changed files and builds on the last summary', async () => {
+  const edit = { calls: [{ id: '1', name: 'edit', args: '{"path":"app/fox.js"}' }], usage: { input: 9000, cached: 0, output: 0 } }
+  const chat = { transcript: [{ role: 'user', text: words(3000, 'old') }, said('', edit), { role: 'tool', id: '1', name: 'edit', text: 'ok' }, { role: 'user', text: words(2500, 'new') }, said('sure', { usage: edit.usage })] }
+  const llm = scripted(SUMMARY, `${SUMMARY} Again.`)
+  assert.equal(await compact({ chat, llm, model: 'm', window: 8000 }), true)
+  assert.deepEqual(chat.transcript.map(({ role }) => role), ['user', 'assistant', 'tool', 'summary', 'user', 'assistant'])
+  assert.equal(chat.transcript[3].text, `${SUMMARY}\n\nFiles changed: app/fox.js`)
+  assert.deepEqual(visible(chat.transcript).map(({ role }) => role), ['user', 'user', 'assistant'])
+  assert.ok(contextSize(chat.transcript) < 3000, 'old counts must not be believed')
+  assert.equal(llm.bodies[0].tools, undefined)
+  assert.equal(llm.bodies[0].messages.length, 2)
+
+  chat.transcript.push({ role: 'user', text: words(3000, 'newer') })
+  await compact({ chat, llm, model: 'm', window: 8000 })
+  assert.match(llm.bodies[1].messages[1].content, /summary-so-far>\nGoal: a fox/)
+  assert.doesNotMatch(llm.bodies[1].messages[1].content, /old old/)
+  assert.match(chat.transcript.findLast(({ role }) => role === 'summary').text, /Again\.\n\nFiles changed: app\/fox\.js$/)
+})
+
+test('a chat far over the limit is read in pieces, and a failed summary changes nothing', async () => {
+  const chat = { transcript: [...Array.from({ length: 6 }, (_, i) => ({ role: 'user', text: words(3000, `part${i}`) })), said('ok')] }
+  const llm = scripted(...Array(9).fill(SUMMARY))
+  await compact({ chat, llm, model: 'm', window: 8000 })
+  assert.ok(llm.bodies.length > 1)
+  assert.ok(llm.bodies.every(body => JSON.stringify(body).length / 4 < 8000))
+  const same = { transcript: [{ role: 'user', text: words(3000) }, { role: 'user', text: words(3000) }] }
+  await assert.rejects(compact({ chat: same, llm: scripted(''), model: 'm', window: 8000 }), /no summary/)
+  assert.equal(same.transcript.length, 2)
+})
+
+test('the agent compacts before the limit, and once more if it is refused', async () => {
+  const go = async (llm, transcript, window) => {
+    const chat = { transcript, queue: ['go on'], resume: false }
+    await run({ chat, llm, model: 'm', window, system: 's', tools: [], context: {}, save: async () => {}, on: {} })
+    return chat.transcript
+  }
+  const long = () => [{ role: 'user', text: words(4000) }, said(words(3000))]
+  const before = await go(scripted(SUMMARY, 'fine'), long(), 8000)
+  assert.deepEqual(before.map(({ role }) => role), ['user', 'summary', 'assistant', 'user', 'assistant'])
+
+  const refuse = () => json({ error: { message: "This model's maximum context length is 8000 tokens", code: 'context_length_exceeded' } }, 400)
+  const after = await go(scripted(refuse, SUMMARY, 'fine'), long().map(entry => ({ ...entry, text: entry.text.repeat(8) })), undefined)
+  assert.equal(after.at(-1).text, 'fine')
+  assert.equal(after.filter(({ role }) => role === 'summary').length, 1)
+  await assert.rejects(go(scripted(refuse, SUMMARY, refuse), long().map(entry => ({ ...entry, text: entry.text.repeat(8) })), undefined), /maximum context length/)
+  for (const text of ['prompt is too long: 213462 tokens > 200000 maximum', 'Your input exceeds the context window of this model', 'The input token count (1196265) exceeds the maximum number of tokens allowed']) assert.match(text, TOO_LONG)
+  assert.doesNotMatch('Rate limit reached', TOO_LONG)
+})
+
+test('Markdown from models that insist on it', () => {
+  assert.equal(fromMarkdown('`a<b` is **big**, see [x](https://x.y/)'), '<p><code>a&lt;b</code> is <strong>big</strong>, see <a href="https://x.y/">x</a></p>')
+  assert.equal(fromMarkdown('# Hi\nText:\n- one\n- two\n\n1. first'), '<h3>Hi</h3><p>Text:</p><ul><li>one</li><li>two</li></ul><ol><li>first</li></ol>')
+  assert.equal(fromMarkdown('Code:\n```js\nif (a < b) {}\n```\nend'), '<p>Code:</p><pre><code class="language-js">if (a &lt; b) {}\n</code></pre><p>end</p>')
+  assert.equal(fromMarkdown('```js\nconst cut ='), '<pre><code class="language-js">const cut =</code></pre>')
+})
+
+test('a plan with a small allowance is respected, and a busy provider waited for', async () => {
+  // As answered by Groq's free plan.
+  const small = () => json({ error: { message: 'Request too large for model `x` on tokens per minute (TPM): Limit 8000, Requested 9293, please reduce your message size and try again.', code: 'rate_limit_exceeded' } }, 413)
+  const busy = () => json({ error: { message: 'Rate limit reached on tokens per minute (TPM): Limit 8000, Used 7000, Requested 2000. Please try again in 0.4s.' } }, 429)
+  const llm = scripted(small, SUMMARY, busy, 'fine')
+  const states = []
+  const chat = { transcript: [{ role: 'user', text: words(5000) }, said(words(2500))], queue: ['go on'], resume: false }
+  await run({ chat, llm, model: 'm', window: 131072, system: 's', tools: [], context: {}, save: async () => {}, on: { state: (state, detail) => states.push(detail) } })
+  assert.equal(chat.transcript.at(-1).text, 'fine')
+  assert.equal(chat.transcript.filter(({ role }) => role === 'summary').length, 1)
+  assert.ok(JSON.stringify(llm.bodies[1]).length / 4 < 8000, 'the summary has to fit too')
+  assert.ok(states.includes('(it is busy, trying again in 2s)'))
 })

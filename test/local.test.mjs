@@ -86,3 +86,12 @@ test('other sites and other files are out of reach', async () => {
   assert.equal((await get('/kernel/main.js')).status, 200)
   assert.doesNotMatch(JSON.stringify(await status()), /SECRET/)
 })
+
+test('an OpenAI key is passed along, and nothing of the plan with it', async () => {
+  await signIn()
+  const init = { headers: { ...mine, authorization: 'Bearer sk-mine' } }
+  assert.equal((await get('/local/openai-key/models', init)).status, 200)
+  assert.equal(openai.seen.auth.at(-1), 'Bearer sk-mine')
+  await get('/local/openai-key/models')
+  assert.equal(openai.seen.auth.at(-1), 'Bearer none')
+})

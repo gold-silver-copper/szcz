@@ -1,6 +1,6 @@
-import { run } from './agent.js'
-import { stream } from './ai.js'
+import { repair, run } from './agent.js'
 import { createMenu } from './commands.js'
+import { compact, contextSize } from './compact.js'
 import { highlight, languageOf } from './highlight.js'
 import { systemPrompt } from './prompt.js'
 import { tools } from './tools.js'
@@ -108,13 +108,12 @@ function startClock() {
 }
 
 function showContext() {
-  const used = chat.transcript.findLast(entry => entry.usage)?.usage
   const size = current?.context
-  const tokens = used ? used.input + used.cached + used.output : 0
+  const tokens = contextSize(chat.transcript)
   $('context').hidden = !(tokens / size > .1) // nobody needs an empty meter
-  if (!tokens || !size) return
+  if (!size) return
   $('context').value = tokens / size
-  $('context').title = `${tokens.toLocaleString()} of ${size.toLocaleString()} tokens of memory used. /compact makes room.`
+  $('context').title = `${tokens.toLocaleString()} of ${size.toLocaleString()} tokens of memory used. Older messages are summarised when it runs out, or with /compact.`
 }
 
 // --- running
@@ -145,10 +144,10 @@ async function go() {
   startClock()
   doing('waiting')
   try {
-    const { selected, effort } = await kernel.llm.models()
+    const { models, selected, effort } = await kernel.llm.models()
     if (!selected) throw new Error('This account has no usable models.')
     await run({
-      chat: mine, llm: kernel.llm, model: selected, effort, tools, signal: controller.signal,
+      chat: mine, llm: kernel.llm, model: selected, effort, window: models.find(({ id }) => id === selected)?.context, tools, signal: controller.signal,
       system: systemPrompt(await kernel.fs.list()),
       context: { kernel, show },
       save: () => save(mine),
@@ -157,6 +156,7 @@ async function go() {
         thinking: here(delta => follow(() => view.thinking(delta))),
         writing: here(delta => view.writing(delta, follow)),
         running: here(view.running),
+        redraw: here(draw),
         entry: here(entry => { follow(() => view.entry(entry)); showContext() }),
       },
     })
@@ -167,23 +167,20 @@ async function go() {
   }
 }
 
-/** Continues in a new chat that starts from a summary. The old one stays as it is. */
-async function compact() {
-  if (running || !chat.transcript.length) return
+async function compactNow(focus) {
+  if (running) return note('It does that by itself when needed. Wait until I am done, or press Escape.')
   const controller = running = new AbortController()
+  const mine = chat
   startClock()
-  doing('writing', 'a summary')
+  doing('writing', 'a summary of the earlier messages')
   try {
-    const { selected } = await kernel.llm.models()
-    const ask = 'Summarise this conversation for yourself, to continue it without seeing it: what the user wants, what was done, which files changed and how, and what is left. Plain text.'
-    let summary = ''
-    for await (const part of stream({ llm: kernel.llm, model: selected, system: 'You summarise. Do not call tools.', tools, transcript: [...chat.transcript, { role: 'user', text: ask }], signal: controller.signal })) summary += part.text ?? ''
-    const next = { ...newChat(), title: `${chat.title} (continued)`, transcript: [{ role: 'user', text: `Summary of our conversation so far:\n${summary}` }] }
-    running = null
-    chat = next
-    await save(next)
-    await draw()
-  } catch (error) { if (!controller.signal.aborted) showError(error) } finally { running = null; doing(null) }
+    const { models, selected } = await kernel.llm.models()
+    mine.transcript = repair(mine.transcript)
+    const done = await compact({ chat: mine, llm: kernel.llm, model: selected, window: models.find(({ id }) => id === selected)?.context, focus, asked: true, signal: controller.signal })
+    if (done) await save(mine)
+    if (chat === mine && done) await draw()
+    if (chat === mine && !done) note('There is nothing to summarise yet.')
+  } catch (error) { if (!controller.signal.aborted && chat === mine) showError(error) } finally { running = null; doing(null); showPlace() }
 }
 
 // --- your own source
@@ -220,7 +217,7 @@ const menu = createMenu({
     { name: 'new', about: 'Start a new chat', run: () => open(kernel.route.href(''), '_top') },
     { name: 'model', about: 'Choose the model', takes: true, run: pickModel },
     { name: 'effort', about: 'Choose how hard it thinks', takes: true, run: pickEffort },
-    { name: 'compact', about: 'Continue from a summary, to free memory', run: compact },
+    { name: 'compact', about: 'Summarise the older messages for the model', run: compactNow },
     { name: 'files', about: 'Look at my source code', run: showFiles },
     { name: 'versions', about: 'Go back to an earlier version of me', run: () => kernel.versions() },
     { name: 'account', about: 'Sign in or change account', run: () => kernel.signIn() },

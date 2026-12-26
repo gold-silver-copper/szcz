@@ -20,6 +20,7 @@ after(async () => { await browser?.close(); server?.close() })
 beforeEach(async () => {
   server.mock.script = []
   server.mock.requests = []
+  server.mock.context = undefined
   context = await browser.newContext({ viewport: { width: 1100, height: 760 } })
   context.setDefaultTimeout(20000)
   page = await context.newPage()
@@ -43,7 +44,7 @@ async function connect() {
   await page.getByRole('button', { name: 'Sign in' }).click()
   await page.getByText('Ollama, llama.cpp or another endpoint').click()
   await page.locator('#base').fill(`${server.origin}/mock/v1`)
-  await page.getByRole('button', { name: 'Connect' }).click()
+  await page.getByRole('button', { name: 'Connect', exact: true }).click()
   await page.locator('dialog').waitFor({ state: 'detached' })
 }
 
@@ -57,7 +58,7 @@ test('the agent rewrites itself and carries on in the new version', async () => 
   await connect()
   server.mock.script = [
     { calls: [['read', { path: 'app/style.css' }]] },
-    { calls: [['write', { path: 'app/extra.js', content: "document.body.style.backgroundColor = 'rgb(1, 2, 3)'\n" }], ['edit', { path: 'app/main.js', old_text: "import { run } from './agent.js'", new_text: "import { run } from './agent.js'\nimport './extra.js'" }], ['apply', { note: 'Go dark' }]] },
+    { calls: [['write', { path: 'app/extra.js', content: "document.body.style.backgroundColor = 'rgb(1, 2, 3)'\n" }], ['edit', { path: 'app/main.js', old_text: "import { createMenu } from './commands.js'", new_text: "import { createMenu } from './commands.js'\nimport './extra.js'" }], ['apply', { note: 'Go dark' }]] },
     { text: '<p>I am <strong>dark</strong> now.' },
   ]
   await say('go dark')
@@ -124,7 +125,7 @@ test('code runs in the page and in a worker', async () => {
   await agent().getByText('Ran.').waitFor()
   await agent().locator('#shown').waitFor()
   const results = last(server.mock.requests).messages.filter(message => message.role === 'tool').map(message => message.content)
-  assert.equal(results[0], 'hi\n11')
+  assert.equal(results[0], 'hi\n12')
   assert.match(results[1], /undefined[^]*from worker/)
 })
 
@@ -255,6 +256,88 @@ test('slash commands, your own JavaScript and queued messages', async () => {
   assert.equal(await box.inputValue(), 'two')
 })
 
+test('API keys: you choose the provider, see its answer, and switch between them', async () => {
+  // Stands in for the providers, inside the page: WebKit does not route requests of pages with a service worker.
+  await context.addInitScript(() => {
+    const send = window.fetch
+    const answer = (body, status = 200) => new Response(typeof body === 'string' ? body : JSON.stringify(body), { status })
+    window.fetch = async (url, init) => {
+      const { host, pathname } = new URL(url, location.href)
+      if (host === location.host) return send.call(window, url, init)
+      const key = init.headers['x-api-key'] ?? init.headers.authorization?.replace('Bearer ', '')
+      const reply = text => answer(`data: ${JSON.stringify({ choices: [{ delta: { content: text }, finish_reason: 'stop' }] })}\n\n`)
+      if (host === 'api.mistral.ai') {
+        if (key !== 'good') return answer({ detail: 'Invalid API Key' }, 401)
+        return pathname.endsWith('/models') ? answer({ data: [{ id: 'mistral-embed' }, { id: 'mistral-large-latest' }] }) : reply('<p>Bonjour.</p>')
+      }
+      if (host === 'generativelanguage.googleapis.com') return pathname.endsWith('/models') ? answer({ data: [{ id: 'models/gemini-flash-latest' }] }) : reply('<p>Hello from Gemini.</p>')
+      if (host === 'api.openai.com') {
+        if (pathname.endsWith('/models')) return answer({ data: [{ id: 'gpt-9', created: 1 }] })
+        throw new TypeError('Failed to fetch') // what a page gets when it may not read the answer
+      }
+      throw new Error('unexpected ' + url)
+    }
+  })
+  await open()
+  const connectKey = async (provider, key) => {
+    await page.locator('#account').click()
+    if (provider) await page.locator('#provider').selectOption({ label: provider })
+    await page.locator('#key').fill(key)
+  }
+  await connectKey('Mistral', 'bad')
+  await page.screenshot({ path: `shots/${name}-keys.png` })
+  assert.equal(await page.getByRole('link', { name: 'Get a key from Mistral' }).getAttribute('href'), 'https://console.mistral.ai/api-keys')
+  await page.getByRole('button', { name: 'Connect Mistral' }).click()
+  await page.getByText('Mistral said: Invalid API Key').waitFor()
+  await page.locator('#key').fill('good')
+  await page.getByRole('button', { name: 'Connect Mistral' }).click()
+  await page.getByText('Connected to Mistral.').waitFor()
+  await page.locator('dialog').waitFor({ state: 'detached' })
+  await agent().locator('#input:focus').waitFor() // ready to type, without a click
+  await page.keyboard.type('hi')
+  await page.keyboard.press('Enter')
+  await agent().getByText('Bonjour.').waitFor()
+
+  await connectKey(null, 'AIzaSomething') // recognised by its look
+  await page.getByRole('button', { name: 'Connect Gemini' }).click()
+  await page.getByText('Connected to Gemini.').waitFor()
+  await say('and you?')
+  await agent().getByText('Hello from Gemini.').waitFor()
+
+  await page.locator('#account').click()
+  await page.screenshot({ path: `shots/${name}-connected.png` })
+  await page.getByRole('button', { name: 'Use Mistral' }).click()
+  await page.getByRole('button', { name: 'Mistral', exact: true }).waitFor()
+
+  await connectKey('OpenAI', 'sk-proj-1')
+  await page.getByRole('button', { name: 'Connect OpenAI' }).click()
+  await page.getByText('Connected to OpenAI.').waitFor()
+  await say('hello?')
+  await agent().getByText('does not let websites read why').waitFor()
+})
+
+test('a long chat makes room for itself', async () => {
+  server.mock.context = 10000
+  await open()
+  await connect()
+  const long = `<p>${'fox '.repeat(4000)}</p>`
+  server.mock.script = [{ text: long }, { text: long }, { text: 'Goal: count foxes. Next: go on counting.' }, { text: '<p>Still counting.</p>' }]
+  for (const text of ['one', 'two']) {
+    await say(text)
+    await agent().getByRole('heading', { name: text }).waitFor()
+    await agent().locator('#stop').waitFor({ state: 'hidden' })
+  }
+  await say('three')
+  await agent().getByText('Still counting.').waitFor()
+  assert.match(server.mock.requests[2].messages[0].content, /You summarise/)
+  const sent = JSON.stringify(last(server.mock.requests).messages)
+  assert.match(sent, /Our conversation so far, summarised.*Goal: count foxes/)
+  assert.ok(sent.length < 30000)
+  await agent().getByText('Everything above is summarised for the model').click()
+  await agent().getByText('Goal: count foxes.').waitFor()
+  assert.equal(await agent().getByRole('heading', { name: 'one' }).count(), 1, 'you still see everything')
+})
+
 test('safe mode runs the original', async () => {
   await open()
   await open('/szcz/?safe')
@@ -300,7 +383,7 @@ test('ChatGPT sign-in is one click on a local copy, and lasts', async () => {
     assert.doesNotMatch(JSON.stringify(await context.storageState({ indexedDB: true })), /SECRET-/)
 
     await page.getByRole('button', { name: 'Using ChatGPT plan' }).click()
-    await page.getByRole('button', { name: 'Sign out' }).click()
+    await page.getByRole('button', { name: 'Sign out ChatGPT plan' }).click()
     await page.getByRole('button', { name: 'Sign in', exact: true }).waitFor()
     openai.seen.deny = true
     await page.getByRole('button', { name: 'Sign in', exact: true }).click()

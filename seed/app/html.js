@@ -27,17 +27,39 @@ function clean(parent) {
   }
 }
 
+// Some models write Markdown whatever they are told. This covers what they use.
+const escape = text => text.replace(/&/g, '&amp;').replace(/</g, '&lt;')
+const inline = text => escape(text)
+  .replace(/`([^`]+)`/g, '<code>$1</code>')
+  .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+  .replace(/\[([^\]]+)\]\((https?:[^\s)"]+)\)/g, '<a href="$2">$1</a>')
+
+export function fromMarkdown(source) {
+  // Every other part is the inside of a code block. The last one may still be open.
+  return source.split(/^ *```/m).map((part, i) => {
+    if (i % 2) {
+      const [, language, code] = /^([\w-]*)[^\n]*\n?([^]*)$/.exec(part)
+      return `<pre><code${language ? ` class="language-${language}"` : ''}>${escape(code)}</code></pre>`
+    }
+    return part.trim().split(/\n{2,}|\n(?=#{1,6} )|(?<=^#{1,6} .*)\n/m).filter(Boolean).map(block => {
+      const heading = /^#{1,6} +(.*)/.exec(block)
+      if (heading) return `<h3>${inline(heading[1])}</h3>`
+      const lines = block.split('\n')
+      const at = lines.findIndex(line => /^ *([-*]|\d+[.)]) +/.test(line))
+      if (at < 0) return `<p>${inline(block).replaceAll('\n', '<br>')}</p>`
+      const tag = /^ *\d/.test(lines[at]) ? 'ol' : 'ul'
+      const items = lines.slice(at).join('\n').split(/\n(?= *(?:[-*]|\d+[.)]) )/).map(item => `<li>${inline(item.replace(/^ *([-*]|\d+[.)]) +/, ''))}</li>`)
+      return `${at ? `<p>${inline(lines.slice(0, at).join('\n'))}</p>` : ''}<${tag}>${items.join('')}</${tag}>`
+    }).join('')
+  }).join('')
+}
+
 /** Safe nodes for model output. It may be cut off anywhere, as it is while streaming. */
 export function html(source) {
+  const isMarkup = /<\/?(p|div|ul|ol|li|table|pre|h[1-6]|code|strong|em|b|i|a|br|details|figure|svg|blockquote|span|dl)\b[^>]*>/i.test(source.replace(/```[^]*?(```|$)|`[^`\n]*`/g, ''))
   // Nothing in a parsed document runs or loads until it is put in the page.
-  const { body } = new DOMParser().parseFromString(source, 'text/html')
+  const { body } = new DOMParser().parseFromString(isMarkup ? source : fromMarkdown(source), 'text/html')
   clean(body)
-  if (!body.children.length) { // a model that ignored us and wrote plain text
-    const text = document.createElement('p')
-    text.style.whiteSpace = 'pre-wrap'
-    text.append(source.trim())
-    return text
-  }
   const out = document.createDocumentFragment()
   out.append(...body.childNodes)
   return out

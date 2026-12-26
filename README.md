@@ -4,7 +4,7 @@ A coding agent that lives in a web page and rewrites itself.
 
 Sign in and tell it what to become. It edits its own JavaScript, tests the result out of sight, and swaps itself for the new version while the chat goes on. No build step, no dependencies.
 
-It thinks in the open: you see it wait, think, write and run each step, with coloured code and diffs. Type `/` for commands and `!` to run JavaScript yourself, choose the model and how hard it thinks, and keep typing while it works. Chats are links, code is coloured by the browser's own Highlight API, and the model answers in HTML.
+It thinks in the open: you see it wait, think, write and run each step, with coloured code and diffs. Type `/` for commands and `!` to run JavaScript yourself, choose the model and how hard it thinks, and keep typing while it works. When a chat outgrows the model, the older part is summarised for it, the way Pi does, and you still see everything. Chats are links, code is coloured by the browser's own Highlight API, and the model answers in HTML.
 
 ## Start
 
@@ -23,7 +23,7 @@ With an API key or OpenRouter, there is nothing to install: **[open szcz](https:
 | | How |
 | --- | --- |
 | ChatGPT Plus or Pro | On your computer only. [Sign in with ChatGPT](https://developers.openai.com/siwc/token-sharing-open-source), on the plan you already pay for |
-| Gemini, Claude, OpenAI | Paste an API key |
+| Claude, OpenAI, Gemini, DeepSeek, Groq, Mistral, Grok, Together | API key |
 | OpenRouter | Sign in with one click |
 | Ollama, llama.cpp, others | Any OpenAI-compatible endpoint that allows this origin |
 

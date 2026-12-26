@@ -76,6 +76,8 @@ export function createView(log) {
       const ran = first.startsWith('! ')
       add(element('h2', { className: ran || entry.text.length > 200 ? 'long' : '', textContent: ran ? first : entry.text }))
       if (ran) add(element('pre', { className: 'output', textContent: rest.join('\n').trim() }))
+    } else if (entry.role === 'summary') {
+      add(element('details', { className: 'thought' }, element('summary', { textContent: 'Everything above is summarised for the model' }), element('div', { className: 'summary' }, html(entry.text))))
     } else if (entry.role === 'assistant') {
       live?.node.remove()
       if (entry.thought) {

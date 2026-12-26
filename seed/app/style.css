@@ -96,7 +96,8 @@ body[data-state=thinking] #doing { color: #0000; background: linear-gradient(90d
 figure { margin: 0; }
 
 .thought { color: var(--grey); font-size: .88rem; }
-.thought p { margin: .3rem 0 0; padding-left: .9rem; border-left: 2px solid var(--line); white-space: pre-wrap; font-style: italic; }
+.summary { margin: .3rem 0 0; padding-left: .9rem; border-left: 2px solid var(--line); }
+.thought > p { margin: .3rem 0 0; padding-left: .9rem; border-left: 2px solid var(--line); white-space: pre-wrap; font-style: italic; }
 
 /* --- steps: a line each, with a light for how it went */
 
