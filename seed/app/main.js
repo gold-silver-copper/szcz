@@ -89,6 +89,7 @@ function show(content) {
 
 const DOING = { waiting: 'Waiting for the model', thinking: 'Thinking', writing: 'Writing', coding: 'Writing code', working: 'Running' }
 let since = 0
+let sent = false // before that, what is in the queue is what was just asked
 let clock
 
 function doing(state, detail = '') {
@@ -101,7 +102,8 @@ function doing(state, detail = '') {
 
 function startClock() {
   since = performance.now()
-  const tick = () => { $('clock').textContent = [seconds(performance.now() - since).replace(/\.\d/, ''), chat.queue.length && `${chat.queue.length} queued`].filter(Boolean).join(' · ') }
+  sent = false
+  const tick = () => { $('clock').textContent = [seconds(performance.now() - since).replace(/\.\d/, ''), sent && chat.queue.length && `${chat.queue.length} queued`].filter(Boolean).join(' · ') }
   clearInterval(clock)
   tick()
   clock = setInterval(tick, 500)
@@ -152,7 +154,7 @@ async function go() {
       context: { kernel, show },
       save: () => save(mine),
       on: {
-        state: here(doing),
+        state: here((...what) => { sent = true; doing(...what) }),
         thinking: here(delta => follow(() => view.thinking(delta))),
         writing: here(delta => view.writing(delta, follow)),
         running: here(view.running),
