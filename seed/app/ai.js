@@ -44,28 +44,38 @@ const failure = (error, fallback) => new ModelError(error?.message ?? (typeof er
 const reason = body => { const { error, detail, message, code } = [body].flat()[0] ?? {}; return error ?? (detail || message ? { message: typeof (detail ?? message) === 'string' ? detail ?? message : JSON.stringify(detail ?? message), code } : undefined) }
 
 /** Yields `{ thinking }`, `{ text }` and `{ code }` (a piece of a tool call) as they come, then `{ message }` once, when the reply is complete. */
-export async function* stream({ llm, model, effort, system, tools, transcript, signal }) {
+export async function* stream({ llm, model, effort, system, tools, transcript, signal, onWait }) {
   const { wire, provider, id } = llm.status()
   const from = `${id}:${model}`
   const { build, read } = WIRES[wire]
-  const response = await send(llm, build({ model, effort, system, tools, transcript, from, provider }), signal)
+  const response = await send(llm, build({ model, effort, system, tools, transcript, from, provider }), signal, onWait)
   const message = { role: 'assistant', text: '', calls: [], raw: { from, items: [] } }
   for await (const part of read(sse(response.body), message)) { message.text += part.text ?? ''; yield part }
   yield { message }
 }
 
-async function send(llm, body, signal) {
+/** How many seconds a busy provider asks us to wait, if it says so and it is worth it. */
+function pause(status, message) {
+  const [, minutes = 0, seconds] = /(?:try again|retry) (?:in|after) (?:(\d+)m)?([\d.]+) ?s/i.exec(message) ?? []
+  const wait = Math.ceil(minutes * 60 + Number(seconds)) + 1
+  return status === 429 && wait <= 90 ? wait : null
+}
+
+async function send(llm, body, signal, onWait) {
   for (let attempt = 0; ; attempt++) {
     const response = await llm.request(body, signal)
     if (response.ok) return response
     const text = await response.text()
     let parsed
     try { parsed = JSON.parse(text) } catch {}
-    if (attempt === 2 || ![500, 502, 503, 529].includes(response.status)) {
-      throw failure(reason(parsed), `The model request failed (${response.status}). ${text.slice(0, 300)}`)
+    const error = failure(reason(parsed), `The model request failed (${response.status}). ${text.slice(0, 300)}`)
+    const asked = pause(response.status, error.message)
+    if (attempt === 2 || (!asked && ![500, 502, 503, 529].includes(response.status))) throw error
+    for (let left = asked ?? 2 ** attempt; left > 0; left--) {
+      onWait?.(left)
+      await new Promise(resolve => setTimeout(resolve, 1000))
+      signal?.throwIfAborted()
     }
-    await new Promise(resolve => setTimeout(resolve, 1000 * 2 ** attempt))
-    signal?.throwIfAborted()
   }
 }
 

@@ -221,6 +221,6 @@ export function listModels(provider, body) {
 
 export function pickModel(provider, list) {
   const find = pattern => list.find(model => pattern.test(model.id))?.id
-  const preferred = { gemini: () => find(/^gemini-flash-latest$/) ?? find(/flash/), anthropic: () => find(/sonnet/), mistral: () => find(/^mistral-(large|medium)-latest$/), xai: () => find(/^grok-\d/) }[provider]?.()
+  const preferred = { gemini: () => find(/^gemini-flash-latest$/) ?? find(/flash/), anthropic: () => find(/sonnet/), groq: () => find(/gpt-oss-120b/), mistral: () => find(/^mistral-(large|medium)-latest$/), xai: () => find(/^grok-\d/) }[provider]?.()
   return preferred ?? list[0]?.id ?? null
 }

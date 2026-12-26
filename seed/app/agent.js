@@ -1,5 +1,5 @@
 import { stream } from './ai.js'
-import { compact, isFull, measure, TOO_LONG, visible } from './compact.js'
+import { compact, isFull, measure, statedLimit, TOO_LONG, visible } from './compact.js'
 
 /** Gives every tool call a result, so an interrupted chat can go on. */
 export function repair(transcript) {
@@ -20,9 +20,10 @@ export async function run({ chat, llm, model, effort, window, system, tools, con
   const add = async entry => { chat.transcript.push(entry); on.entry?.(entry); await save() }
 
   const overhead = measure(system + JSON.stringify(tools))
+  const onWait = seconds => on.state?.('waiting', `(it is busy, trying again in ${seconds}s)`)
   const shrink = async () => {
     on.state?.('writing', 'a summary of the earlier messages')
-    const done = await compact({ chat, llm, model, window, signal })
+    const done = await compact({ chat, llm, model, window, signal, onWait })
     if (done) { await save(); on.redraw?.() }
     return done
   }
@@ -38,7 +39,7 @@ export async function run({ chat, llm, model, effort, window, system, tools, con
     let [began, thoughtFor] = [performance.now(), 0]
     on.state?.('waiting')
     try {
-      for await (const part of stream({ llm, model, effort, system, tools, transcript: visible(chat.transcript), signal })) {
+      for await (const part of stream({ llm, model, effort, system, tools, transcript: visible(chat.transcript), signal, onWait })) {
         if (part.message) message = part.message
         else if (part.thinking) { thought += part.thinking; on.state?.('thinking'); on.thinking?.(part.thinking) }
         else {
@@ -50,6 +51,8 @@ export async function run({ chat, llm, model, effort, window, system, tools, con
     } catch (error) {
       if (!refused && !partial && TOO_LONG.test(`${error.code} ${error.message}`)) {
         refused = true
+        window = Math.min(window ?? Infinity, statedLimit(error.message) ?? Infinity)
+        if (window === Infinity) window = undefined
         if (await shrink()) continue
       }
       if (partial) await add({ role: 'assistant', text: partial, calls: [] })

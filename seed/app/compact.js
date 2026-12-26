@@ -10,7 +10,10 @@ const UNKNOWN = 128000 // for models that do not say how much they can read
 const RESULT = 2000 // characters of a tool result worth summarising
 
 /** What providers say when a request was too long for the model. */
-export const TOO_LONG = /context.?(length|window|size)|prompt (is )?too long|too long for|request_too_large|input token count|maximum (prompt|context|allowed input) length|reduce the length|exceeds the limit of \d|model token limit/i
+export const TOO_LONG = /context.?(length|window|size)|prompt (is )?too long|too long for|request_too_large|input token count|maximum (prompt|context|allowed input) length|reduce the length|exceeds the limit of \d|model token limit|request too large/i
+
+/** The limit a refusal names, which can be a plan's and far below the model's own. */
+export const statedLimit = message => Number(/\blimit:? (\d{4,})/i.exec(message)?.[1]) || undefined
 
 export const measure = text => Math.ceil((text?.length ?? 0) / 4) // tokens, on the high side
 const weigh = entry => measure(entry.text) + (entry.calls ?? []).reduce((sum, { name, args }) => sum + measure(name + args), 0)
@@ -64,7 +67,7 @@ Decisions: each with its reason
 Next: the steps to take, in order
 Remember: data, snippets or references needed to go on`
 
-async function summarise({ llm, model, text, previous, focus, signal }) {
+async function summarise({ llm, model, text, previous, focus, signal, onWait }) {
   const prompt = [
     `<conversation>\n${text}\n</conversation>`,
     previous && `<summary-so-far>\n${previous}\n</summary-so-far>\n\nWork the new conversation into the summary so far. Keep what still matters, move finished work to Done, and drop what no longer applies.`,
@@ -72,13 +75,13 @@ async function summarise({ llm, model, text, previous, focus, signal }) {
     focus && `Pay special attention to: ${focus}`,
   ].filter(Boolean).join('\n\n')
   let summary = ''
-  for await (const part of stream({ llm, model, system: SYSTEM, tools: [], transcript: [{ role: 'user', text: prompt }], signal })) summary += part.text ?? ''
+  for await (const part of stream({ llm, model, system: SYSTEM, tools: [], transcript: [{ role: 'user', text: prompt }], signal, onWait })) summary += part.text ?? ''
   if (summary.trim().length < 20) throw new Error('The model returned no summary. Nothing was changed.')
   return summary.trim()
 }
 
 /** Summarises the older part of the chat. Returns whether there was anything to do. */
-export async function compact({ chat, llm, model, window = UNKNOWN, focus, asked = false, signal }) {
+export async function compact({ chat, llm, model, window = UNKNOWN, focus, asked = false, signal, onWait }) {
   const { transcript } = chat
   const before = lastSummary(transcript)
   const all = transcript.slice(before + 1).reduce((sum, entry) => sum + weigh(entry), 0)
@@ -94,7 +97,7 @@ export async function compact({ chat, llm, model, window = UNKNOWN, focus, asked
     pieces.push(`${pieces.pop()}${text}\n\n`)
   }
   let summary = transcript[before]?.text.split('\n\nFiles changed: ')[0]
-  for (const text of pieces) summary = await summarise({ llm, model, text, previous: summary, focus, signal })
+  for (const text of pieces) summary = await summarise({ llm, model, text, previous: summary, focus, signal, onWait })
 
   const changed = new Set(transcript.slice(0, cut).flatMap(entry => entry.calls ?? []).filter(({ name }) => name === 'write' || name === 'edit').map(({ args }) => { try { return JSON.parse(args).path } catch {} }).filter(Boolean))
   if (changed.size) summary += `\n\nFiles changed: ${[...changed].join(', ')}`

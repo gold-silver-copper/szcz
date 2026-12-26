@@ -299,3 +299,17 @@ test('Markdown from models that insist on it', () => {
   assert.equal(fromMarkdown('Code:\n```js\nif (a < b) {}\n```\nend'), '<p>Code:</p><pre><code class="language-js">if (a &lt; b) {}\n</code></pre><p>end</p>')
   assert.equal(fromMarkdown('```js\nconst cut ='), '<pre><code class="language-js">const cut =</code></pre>')
 })
+
+test('a plan with a small allowance is respected, and a busy provider waited for', async () => {
+  // As answered by Groq's free plan.
+  const small = () => json({ error: { message: 'Request too large for model `x` on tokens per minute (TPM): Limit 8000, Requested 9293, please reduce your message size and try again.', code: 'rate_limit_exceeded' } }, 413)
+  const busy = () => json({ error: { message: 'Rate limit reached on tokens per minute (TPM): Limit 8000, Used 7000, Requested 2000. Please try again in 0.4s.' } }, 429)
+  const llm = scripted(small, SUMMARY, busy, 'fine')
+  const states = []
+  const chat = { transcript: [{ role: 'user', text: words(5000) }, said(words(2500))], queue: ['go on'], resume: false }
+  await run({ chat, llm, model: 'm', window: 131072, system: 's', tools: [], context: {}, save: async () => {}, on: { state: (state, detail) => states.push(detail) } })
+  assert.equal(chat.transcript.at(-1).text, 'fine')
+  assert.equal(chat.transcript.filter(({ role }) => role === 'summary').length, 1)
+  assert.ok(JSON.stringify(llm.bodies[1]).length / 4 < 8000, 'the summary has to fit too')
+  assert.ok(states.includes('(it is busy, trying again in 2s)'))
+})
