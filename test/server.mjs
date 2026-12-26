@@ -8,7 +8,8 @@ import { fileURLToPath } from 'node:url'
 const root = fileURLToPath(new URL('..', import.meta.url))
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json' }
 
-export async function serve() {
+/** `hurry` shortens the kernel's patience, for tests that break thousands of versions. */
+export async function serve({ hurry = false } = {}) {
   const mock = { script: [], requests: [] }
   const server = createServer(async (request, response) => {
     const url = new URL(request.url, 'http://x')
@@ -20,7 +21,8 @@ export async function serve() {
         if (!path.endsWith('/')) return response.writeHead(301, { location: `${url.pathname}/${url.search}` }).end()
         path += 'index.html'
       }
-      const body = await readFile(join(root, path))
+      let body = await readFile(join(root, path))
+      if (hurry && path.endsWith('kernel/main.js')) body = String(body).replace(/_MS = \d+/g, '_MS = 2500')
       response.writeHead(200, { 'content-type': types[extname(path)] ?? 'text/plain' }).end(body)
     } catch { response.writeHead(404).end() }
   })
@@ -33,7 +35,7 @@ async function answer(mock, request, response, url) {
   let body = ''
   for await (const part of request) body += part
   mock.requests.push(JSON.parse(body))
-  const turn = mock.script.shift() ?? { text: 'The script is empty.' }
+  const turn = mock.script.shift() ?? { text: `<p>pong ${mock.requests.at(-1).messages.findLast(({ role }) => role === 'user').content}</p>` }
   const send = data => response.write(`data: ${JSON.stringify(data)}\n\n`)
   response.writeHead(200, { 'content-type': 'text/event-stream' })
   const pause = () => new Promise(resolve => setTimeout(resolve, turn.slow ?? 0))

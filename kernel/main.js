@@ -173,6 +173,13 @@ async function latestSeed() {
 
 const panelActions = {
   latestSeed, boot,
+  /** The last way out: like a first visit. */
+  async erase() {
+    for (const frame of [...frames]) closeFrame(frame)
+    await store.erase()
+    for (const name of Object.keys(localStorage)) if (name.startsWith('szcz.')) localStorage.removeItem(name)
+    location.replace(location.pathname)
+  },
   async install(label, tree) {
     await store.replaceWork(tree)
     const problem = await check()

@@ -8,7 +8,10 @@ const open = () => opening ??= new Promise((resolve, reject) => {
     request.result.createObjectStore('kv')
     request.result.createObjectStore('snapshots', { keyPath: 'id', autoIncrement: true })
   }
-  request.onsuccess = () => resolve(request.result)
+  request.onsuccess = () => {
+    request.result.onversionchange = () => request.result.close() // another tab erases everything
+    resolve(request.result)
+  }
   request.onerror = () => reject(request.error)
 })
 
@@ -83,6 +86,12 @@ export const stepBack = () => everything(async (trees, snapshots, kv) => {
   kv.put(to.id, 'head')
   return { from: all[from].label, to: to.label }
 })
+
+/** Deletes all of it, even if it cannot be opened any more. */
+export async function erase() {
+  (await opening?.catch(() => null))?.close()
+  await done(indexedDB.deleteDatabase('szcz'))
+}
 
 export function normalise(path) {
   const parts = String(path).split('/').filter(part => part && part !== '.')

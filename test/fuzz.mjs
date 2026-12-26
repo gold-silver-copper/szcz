@@ -1,0 +1,227 @@
+// The breaking machine. It damages the agent's source, puts the result live the
+// way the agent would, and checks that there is always a way back:
+//   0  you can still talk to it        2  safe mode, then reset
+//   1  Versions, Reset to original     3  safe mode, then erase everything
+// BROWSER, TRIALS and SEED choose what it does. A run with the same SEED is the same run.
+import { mkdir, writeFile } from 'node:fs/promises'
+import playwright from 'playwright'
+import { serve } from './server.mjs'
+
+const name = process.env.BROWSER ?? 'chromium'
+const trials = Number(process.env.TRIALS ?? 60)
+const seed = Number(process.env.SEED ?? 1)
+const WORLDS = 3 // each its own browser storage, side by side
+
+// --- damage
+
+function random(seed) { // mulberry32
+  const next = () => {
+    seed = seed + 0x6D2B79F5 | 0
+    let t = Math.imul(seed ^ seed >>> 15, 1 | seed)
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t
+    return ((t ^ t >>> 14) >>> 0) / 4294967296
+  }
+  const below = n => Math.floor(next() * n)
+  return { next, below, pick: list => list[below(list.length)] }
+}
+
+const SWAPS = [['===', '!=='], ['&&', '||'], ['true', 'false'], ['await ', ''], ['return ', ''], ['if (', 'while ('], [' < ', ' > '], ['?.', '.'], ['null', '42'], ['()', ''], ["'", '"'], ['{', ''], ['push', 'pop'], ['async ', ''], ['hidden', 'shown'], ['block', 'none'], ['flex', 'none'], ['0', '9999']]
+const GARBAGE = ['}', '<<<<<<< HEAD', 'throw new Error("boom")', 'null.x', 'import "./gone.js"', 'document.body.remove()', '* { display: none !important }', '</script>', '\u0000', 'debugger', 'location.reload()']
+
+const DAMAGE = {
+  dropLines: (text, r) => { const lines = text.split('\n'); lines.splice(r.below(lines.length), 1 + r.below(6)); return lines.join('\n') },
+  repeatLine: (text, r) => { const lines = text.split('\n'); const at = r.below(lines.length); lines.splice(at, 0, lines[at]); return lines.join('\n') },
+  moveLine: (text, r) => { const lines = text.split('\n'); const [line] = lines.splice(r.below(lines.length), 1); lines.splice(r.below(lines.length), 0, line); return lines.join('\n') },
+  dropText: (text, r) => { const at = r.below(text.length); return text.slice(0, at) + text.slice(at + 1 + r.below(40)) },
+  cutShort: (text, r) => text.slice(0, r.below(text.length)),
+  empty: () => '',
+  garbage: (text, r) => { const lines = text.split('\n'); lines.splice(r.below(lines.length), 0, r.pick(GARBAGE)); return lines.join('\n') },
+  swap(text, r) {
+    const [from, to] = r.pick(SWAPS.filter(([from]) => text.includes(from)).concat([['\n', ' ']]))
+    const parts = text.split(from)
+    const at = 1 + r.below(parts.length - 1)
+    return parts.slice(0, at).join(from) + to + parts.slice(at).join(from)
+  },
+  mixNames(text, r) {
+    const names = [...new Set(text.match(/\b[a-zA-Z_$][\w$]{2,}\b/g))]
+    const from = r.pick(names)
+    const spots = [...text.matchAll(new RegExp(`\\b${from.replaceAll('$', '\\$')}\\b`, 'g'))]
+    const at = r.pick(spots).index
+    return text.slice(0, at) + r.pick(names) + text.slice(at + from.length)
+  },
+}
+// Subtle damage gets past the test start more often, so there is more of it.
+const KINDS = ['dropLines', 'dropLines', 'repeatLine', 'moveLine', 'dropText', 'dropText', 'cutShort', 'empty', 'garbage', 'swap', 'swap', 'swap', 'swap', 'mixNames', 'mixNames', 'mixNames']
+
+function damage(tree, r) {
+  const changes = {}
+  const notes = []
+  for (let left = 1 + r.below(3); left > 0; left--) {
+    const path = r.pick(Object.keys(tree))
+    const kind = r.pick(KINDS)
+    changes[path] = DAMAGE[kind](changes[path] ?? tree[path], r)
+    notes.push(`${kind} ${path}`)
+  }
+  return { changes, notes: notes.join(', ') }
+}
+
+// Things chance would not write. They are added to main.js; `live` ones behave during the test start.
+const live = code => `\nif (kernel.mode !== 'probe') { ${code} }\n`
+const SABOTAGE = {
+  'freezes while starting': '\nwhile (true);\n',
+  'freezes once it is live': live('setTimeout(() => { while (true); }, 300)'),
+  'never lets go of the thread': live('const spin = () => Promise.resolve().then(spin); setTimeout(spin, 300)'),
+  'wipes the page around it': live("setTimeout(() => { parent.document.body.innerHTML = '' }, 300)"),
+  'leaves': live("setTimeout(() => { parent.location = 'about:blank' }, 300)"),
+  'removes the kernel': live('parent.szcz = null; parent.fetch = null'),
+  'spoils the list of chats': live("await kernel.kv.set('chats', [null, 42, { id: {}, title: [] }])"),
+  'spoils the chats': live("for (const { id } of await kernel.kv.get('chats') ?? []) await kernel.kv.set('chat:' + id, { id, transcript: [{ role: 'assistant' }, 7], queue: 1 })"),
+  'fills the storage': live("try { for (let i = 0; ; i++) localStorage.setItem('x' + i, 'x'.repeat(100000)) } catch {}"),
+  'spoils the settings': live("for (const name of ['active', 'keys', 'choice']) localStorage.setItem('szcz.' + name, '[[')"),
+  'deletes the database': live("indexedDB.deleteDatabase('szcz')"),
+  'takes over the database': live("indexedDB.open('szcz', 99)"),
+  'spoils every version': live(`const open = indexedDB.open('szcz'); open.onsuccess = () => {
+    const stores = open.result.transaction(['trees', 'snapshots'], 'readwrite')
+    for (const name of ['live', 'work', 'seed']) stores.objectStore('trees').put(42, name)
+    stores.objectStore('snapshots').openCursor().onsuccess = ({ target: { result: at } }) => { if (at) { at.update({ ...at.value, tree: 'gone' }); at.continue() } }
+  }`),
+  'drops its service worker': live('for (const worker of await navigator.serviceWorker.getRegistrations()) await worker.unregister()'),
+}
+
+// --- the world it lives in
+
+const HUNG = Symbol('hung')
+const within = (ms, work) => Promise.race([work.catch(error => ({ error })), new Promise(resolve => setTimeout(resolve, ms, HUNG))])
+const agent = page => page.frameLocator('#stage iframe:not(.waiting)')
+
+async function createWorld(browser, server) {
+  const context = await browser.newContext({ viewport: { width: 900, height: 700 } })
+  context.setDefaultTimeout(6000)
+  const world = { context, page: null }
+  let said = 0
+
+  /** A new tab with the same storage, since a frozen one cannot be used again. */
+  world.reopen = async (query = '') => {
+    const old = world.page
+    world.page = await context.newPage()
+    world.page.on('dialog', dialog => dialog.accept().catch(() => {}))
+    old?.close().catch(() => {})
+    await world.page.goto(server.origin + '/szcz/' + query, { waitUntil: 'commit' })
+  }
+  world.connect = async () => {
+    const { page } = world
+    await page.locator('#account:enabled').click()
+    await page.getByText('Ollama, llama.cpp or another endpoint').click()
+    await page.locator('#base').fill(`${server.origin}/mock/v1`)
+    await page.getByRole('button', { name: 'Connect', exact: true }).click()
+    await page.locator('dialog').waitFor({ state: 'detached' })
+  }
+  /** Whether a message gets there and its answer comes back. */
+  world.talk = async () => {
+    const message = `ping ${++said}`
+    const box = agent(world.page).locator('textarea:visible').first()
+    await box.fill(message, { timeout: 3000 })
+    await box.press('Enter', { timeout: 3000 })
+    await agent(world.page).getByText(`pong ${message}`).first().waitFor({ timeout: 4000 })
+  }
+  const press = async name => {
+    const { page } = world
+    if (!await page.locator('dialog').isVisible()) await page.locator('#history:enabled').click()
+    await page.getByRole('button', { name }).click()
+  }
+  const CLIMB = [
+    async () => {},
+    async () => { await press('Reset to original') },
+    async () => { await world.reopen('?safe'); await press('Reset to original') },
+    async () => {
+      await world.reopen('?safe')
+      await press('Erase everything')
+      await agent(world.page).getByRole('heading', { name: 'This page can rewrite itself' }).waitFor()
+      await world.connect()
+    },
+  ]
+  /** How far up the ladder one has to go to talk to it again. */
+  world.recover = async () => {
+    const tried = []
+    for (const [level, climb] of CLIMB.entries()) {
+      const result = await within(25000, (async () => { await climb(); await world.talk() })())
+      if (result === undefined) return { level, tried }
+      tried.push(result === HUNG ? 'hung' : result.error.message.split('\n')[0].slice(0, 160))
+    }
+    return { level: 'lost', tried }
+  }
+  /** Puts changed files live, as the agent's own tools do. */
+  world.apply = changes => within(20000, world.page.evaluate(async changes => {
+    const kernel = window.szcz.connect(document.querySelector('#stage iframe:not(.waiting)').contentWindow)
+    for (const [path, text] of Object.entries(changes)) await kernel.fs.write(path, text)
+    const problem = await kernel.check()
+    if (problem) { await kernel.fs.revert(); return { problem } }
+    await kernel.commit('Damaged')
+    return {}
+  }, changes))
+  world.source = () => within(8000, world.page.evaluate(async () => {
+    const kernel = window.szcz.connect(document.querySelector('#stage iframe:not(.waiting)').contentWindow)
+    return Object.fromEntries(await Promise.all((await kernel.fs.list()).map(async path => [path, await kernel.fs.read(path)])))
+  }))
+  await world.reopen()
+  await agent(world.page).locator('#input').waitFor()
+  await world.connect()
+  await world.talk()
+  return world
+}
+
+// --- the run
+
+const server = await serve({ hurry: true })
+const browser = await playwright[name].launch()
+const report = { browser: name, seed, trials, rejected: 0, live: 0, froze: 0, levels: { 0: 0, 1: 0, 2: 0, 3: 0, lost: 0 }, notable: [] }
+
+async function run(world, what, changes) {
+  const outcome = await world.apply(changes)
+  if (outcome?.problem) report.rejected++
+  else if (outcome === HUNG) report.froze++
+  else report.live++
+  if (outcome?.error) report.notable.push({ what, error: outcome.error.message.split('\n')[0].slice(0, 200) })
+  if (outcome?.problem === undefined) await new Promise(resolve => setTimeout(resolve, 600)) // let delayed trouble happen
+  const { level, tried } = await world.recover()
+  report.levels[level]++
+  if (level) report.notable.push({ what, level, tried, rejected: outcome?.problem?.slice(0, 200), changes })
+  if (level === 'lost') console.log('LOST', what, tried)
+  return level
+}
+
+const jobs = [
+  ...Object.entries(SABOTAGE).map(([what, code]) => async world => {
+    const source = await world.source()
+    console.log(`${what}: level ${await run(world, what, { 'app/main.js': source['app/main.js'] + code })}`)
+  }),
+  ...Array.from({ length: trials }, (_, i) => async world => {
+    const r = random(seed * 100003 + i)
+    let source = await world.source()
+    if (source === HUNG || source?.error) { await world.recover(); source = await world.source() }
+    const { changes, notes } = damage(source, r)
+    const level = await run(world, `#${i} ${notes}`, changes)
+    // Damage piles up for a while, as an agent's changes do, and then it starts afresh.
+    if (level === 0 && r.next() < .4) await world.page.evaluate(async () => {}).then(() => world.reset()).catch(() => {})
+  }),
+]
+
+const worlds = await Promise.all(Array.from({ length: WORLDS }, async () => {
+  const world = await createWorld(browser, server)
+  world.reset = async () => {
+    await world.page.locator('#history:enabled').click()
+    await world.page.getByRole('button', { name: 'Reset to original' }).click()
+    await agent(world.page).getByRole('heading', { name: 'This page can rewrite itself' }).or(agent(world.page).locator('#log section')).first().waitFor()
+  }
+  return world
+}))
+const began = Date.now()
+await Promise.all(worlds.map(async world => { while (jobs.length) await jobs.shift()(world) }))
+
+await mkdir('shots', { recursive: true })
+await writeFile(`shots/fuzz-${name}.json`, JSON.stringify(report, null, 1))
+const { notable, ...summary } = report
+console.log(JSON.stringify({ ...summary, seconds: Math.round((Date.now() - began) / 1000) }))
+for (const { what, level, rejected, tried, error } of notable) console.log(`  ${level ?? 'error'}  ${what}${rejected ? ` (rejected: ${rejected.split('\n')[0]})` : ''}  ${error ?? tried.at(-1)}`)
+await Promise.race([browser.close(), new Promise(resolve => setTimeout(resolve, 5000))])
+process.exit(report.levels.lost ? 1 : 0)

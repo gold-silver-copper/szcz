@@ -30,7 +30,11 @@ async function openChat() {
   const found = (id && await kernel.kv.get('chat:' + id)) || newChat()
   if (id !== kernel.route.get()) return // another chat was opened meanwhile
   chat = found
-  await draw()
+  try { await draw() } catch (error) {
+    chat = newChat()
+    await draw()
+    showError(new Error(`That chat cannot be shown: ${error.message}`))
+  }
 }
 
 const newChat = () => ({ id: crypto.randomUUID(), title: '', transcript: [], queue: [], resume: false })
@@ -43,11 +47,14 @@ async function record(text) {
   await save(chat)
 }
 
+/** The list of chats, without what a broken version of me may have put in it. */
+const chats = async () => [await kernel.kv.get('chats')].flat().filter(one => typeof one?.id === 'string')
+
 async function save(saved) {
   if (!saved.transcript.length) return // a new chat is saved with its first message, which names it
   saved.title ||= saved.transcript[0].text.slice(0, 60)
   await kernel.kv.set('chat:' + saved.id, saved)
-  const index = await kernel.kv.get('chats') ?? []
+  const index = await chats()
   if (index[0]?.id !== saved.id) await kernel.kv.set('chats', [{ id: saved.id, title: saved.title, time: Date.now() }, ...index.filter(({ id }) => id !== saved.id)])
   if (saved === chat && kernel.route.get() !== saved.id) kernel.route.push(saved.id)
   if (saved === chat) showPlace()
@@ -70,7 +77,7 @@ function follow(change) {
 async function draw() {
   view.clear()
   chat.transcript.forEach(view.entry)
-  const index = await kernel.kv.get('chats') ?? []
+  const index = await chats()
   $('chats').replaceChildren(...index.map(({ id, title, time }) => element('li', {},
     element('a', { href: kernel.route.href(id), target: '_top', textContent: title }),
     ...time ? [element('time', { textContent: new Date(time).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) })] : [])))
