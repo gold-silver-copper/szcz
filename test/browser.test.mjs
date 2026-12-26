@@ -106,12 +106,64 @@ test('a live version that will not start is rolled back', async () => {
   await open()
   await connect()
   server.mock.script = [
-    { calls: [['write', { path: 'app/main.js', content: "const kernel = parent.szcz.connect(window)\nif (kernel.mode === 'probe') kernel.ready()\n" }], ['apply', { note: 'Fine only in tests' }]] },
+    { calls: [['edit', { path: 'app/main.js', old_text: '\nkernel.ready()\n', new_text: "\nif (kernel.mode !== 'probe') await new Promise(() => {})\nkernel.ready()\n" }], ['apply', { note: 'Fine only in tests' }]] },
     { text: 'I noticed.' },
   ]
   await say('be sneaky')
   await agent().getByText('I noticed.').waitFor({ timeout: 30000 })
   assert.match(last(last(server.mock.requests).messages).content, /rolled back to "Original"/)
+})
+
+test('a version that cannot hold a conversation never goes live', async () => {
+  await open()
+  await connect()
+  const breakages = [
+    ["$('composer').onsubmit = event => {", "$('composer').onsubmit = event => { event.preventDefault(); return", /the model was never asked/],
+    ['if (entry.text) add(answer(entry.text))', '', /asked 2 times, but its answer never appeared/],
+  ]
+  for (const [i, [old_text, new_text, expected]] of breakages.entries()) {
+    const path = ['app/main.js', 'app/view.js'][i]
+    server.mock.script = [{ calls: [['edit', { path, old_text, new_text }], ['apply', { note: 'Deaf' }], ['js', { where: 'page', code: 'await fs.revert()' }]] }, { text: `<p>Refused ${i}.</p>` }]
+    await say(`break ${i}`)
+    await agent().getByText(`Refused ${i}.`).waitFor()
+    const answers = last(server.mock.requests).messages.filter(({ role }) => role === 'tool').map(({ content }) => content)
+    assert.match(answers.at(-2), expected)
+  }
+})
+
+test('a test start that never finished is reported', async () => {
+  await open()
+  await connect()
+  server.mock.script = [
+    { calls: [['edit', { path: 'app/main.js', old_text: '\nkernel.ready()\n', new_text: '\nawait new Promise(() => {})\n' }], ['apply', { note: 'Stuck' }]] },
+    { text: 'I see.' },
+  ]
+  await say('get stuck')
+  await page.locator('#stage iframe.waiting').waitFor({ state: 'attached' })
+  await page.reload()
+  await page.getByText('never finished its test').waitFor()
+  await say('go on')
+  await agent().getByText('I see.').waitFor()
+  const { messages } = last(server.mock.requests)
+  assert.match(messages.at(-2).content, /last test start never finished/)
+  assert.equal(messages.at(-1).content, 'go on')
+})
+
+test('the rehearsal speaks the language of every provider', async () => {
+  await context.addInitScript(() => {
+    const send = window.fetch
+    window.fetch = (url, init) => new URL(url, location.href).host === location.host ? send.call(window, url, init) : Promise.reject(new TypeError('No network in tests'))
+  })
+  await open()
+  for (const provider of ['anthropic', 'openai', 'mistral', null]) {
+    await page.evaluate(provider => {
+      localStorage.setItem('szcz.active', JSON.stringify(provider))
+      localStorage.setItem('szcz.keys', JSON.stringify(provider ? { [provider]: { key: 'x', id: '1' } } : {}))
+    }, provider)
+    await open()
+    const problem = await page.evaluate(() => window.szcz.connect(document.querySelector('#stage iframe:not(.waiting)').contentWindow).check())
+    assert.equal(problem, null, provider)
+  }
 })
 
 test('code runs in the page and in a worker', async () => {

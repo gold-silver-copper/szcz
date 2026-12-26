@@ -5,12 +5,13 @@ on:
   workflow_dispatch:
     inputs:
       trials: { description: How many damaged versions per browser, default: '1000' }
+      seed: { description: Repeats an earlier run, default: '' }
 permissions:
   contents: read
 jobs:
   break:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix: { browser: [chromium, firefox, webkit] }
@@ -24,7 +25,7 @@ jobs:
         env:
           BROWSER: ${{ matrix.browser }}
           TRIALS: ${{ inputs.trials || (github.event_name == 'schedule' && '1000' || '60') }}
-          SEED: ${{ github.event_name == 'pull_request' && '1' || github.run_number }}
+          SEED: ${{ inputs.seed || (github.event_name == 'pull_request' && '1' || github.run_number) }}
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: 'fuzz-${{ matrix.browser }}', path: shots }

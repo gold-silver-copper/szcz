@@ -120,7 +120,10 @@ async function work(state, detail, task, text) {
   tick()
   doing(state, detail)
   try {
-    if (text) await record(text)
+    if (text) {
+      chat.title ||= text.slice(0, 60)
+      await Promise.all([...chat.queue.splice(0), text].map(record)) // what waited goes first, so that you have the last word
+    }
     const { selected, effort } = await kernel.llm.models()
     if (!selected) throw new Error('This account has no usable models.')
     await task(mine, { chat: mine, llm: kernel.llm, model: selected.id, effort, window: selected.context, signal: controller.signal })

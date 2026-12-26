@@ -2,9 +2,11 @@
 // changes before they go live, keeps versions, and holds the credentials.
 import * as store from './store.js'
 import { createAccounts } from './accounts.js'
+import { playModel, rehearse } from './rehearsal.js'
 import { focusAgent, signInPanel, toast, versionsPanel, welcome } from './panels.js'
 
 const PROBE_MS = 8000
+const ANSWER_MS = 4000
 const LIVE_MS = 10000
 const CRASH_MS = 3000 // how long a start with errors may still take
 const stage = document.getElementById('stage')
@@ -69,11 +71,11 @@ function api(frame) {
       set: async (key, value) => { if (!probe) await store.set('app:' + key, value) },
       delete: async key => { if (!probe) await store.remove('app:' + key) },
     },
-    llm: {
+    llm: probe ? frame.play.llm : {
       status: accounts.status,
       models: accounts.models,
-      choose: part => { readOnly(); accounts.choose(part) },
-      request: async (body, signal) => { readOnly(); return accounts.request(body, signal) },
+      choose: accounts.choose,
+      request: accounts.request,
     },
     /** The part of the page address after #, which names the open chat. */
     route: {
@@ -101,7 +103,7 @@ function openFrame(mode) {
   const el = document.createElement('iframe')
   el.title = mode === 'probe' ? 'Test start' : 'Agent'
   el.className = 'waiting'
-  const frame = { el, mode, errors: [] }
+  const frame = { el, mode, errors: [], play: mode === 'probe' ? playModel(accounts.status()) : null }
   frame.ready = new Promise(resolve => { frame.markReady = resolve })
   frame.failed = new Promise(resolve => { frame.fail = resolve })
   el.src = `./vfs/${mode === 'probe' ? 'work' : 'live'}/app/index.html`
@@ -123,22 +125,28 @@ function show(frame) {
   if (!document.querySelector('dialog')) focusAgent()
 }
 
+// Stays behind if a test start freezes the page, which nothing on the page can survive.
+const TESTING = 'szcz.testing'
+
 async function check() {
   tested = null
   const work = await store.tree('work')
   if (!work.has('app/index.html')) return 'app/index.html is missing'
+  try { localStorage.setItem(TESTING, '1') } catch {} // it may be full
   const frame = openFrame('probe')
   try {
     const started = await Promise.race([frame.ready.then(() => true), frame.failed.then(() => sleep(300)), sleep(PROBE_MS)])
     if (started) await sleep(400)
     if (frame.errors.length) return frame.errors.join('\n')
     if (!started) return `The page did not call kernel.ready() within ${PROBE_MS / 1000} seconds`
-    const inputs = [...frame.el.contentDocument.querySelectorAll('textarea, input, [contenteditable]')]
-    const usable = inputs.some(input => { const box = input.getBoundingClientRect(); return !input.disabled && box.width > 20 && box.height > 5 })
-    if (!usable) return 'There is no visible text box left, so nobody could talk to you any more'
+    const usable = box => { const { width, height } = box.getBoundingClientRect(); return !box.disabled && width > 20 && height > 5 }
+    const box = [...frame.el.contentDocument.querySelectorAll('textarea, input, [contenteditable]')].find(usable)
+    if (!box) return 'There is no visible text box left, so nobody could talk to you any more'
+    const deaf = await rehearse(frame.play, frame.el, box, ANSWER_MS)
+    if (frame.errors.length || deaf) return ['In the rehearsal:', ...frame.errors, deaf].filter(Boolean).join('\n')
     tested = work
     return null
-  } finally { closeFrame(frame) }
+  } finally { closeFrame(frame); localStorage.removeItem(TESTING) }
 }
 
 let boots = 0
@@ -184,6 +192,7 @@ async function latestSeed() {
 async function replace(change) {
   boots++
   await change()
+  localStorage.removeItem(TESTING)
   location.reload()
 }
 
@@ -251,6 +260,11 @@ async function start() {
     return versionsPanel(panelActions)
   }
   if (!await store.tree('live')) await store.plant('Original', await latestSeed())
+  if (localStorage.getItem(TESTING)) {
+    localStorage.removeItem(TESTING)
+    notice = 'The last test start never finished: the changed code froze the page, or the page was closed. It did not go live, and is still in the work tree. Look for an endless loop before you apply it again, or call kernel.fs.revert().'
+    toast('The last change never finished its test, so it did not go live.')
+  }
   await boot()
   if (accounts.event?.kind === 'new') welcome()
   else if (accounts.event?.kind === 'error') signInPanel(accounts, accounts.event.message)
