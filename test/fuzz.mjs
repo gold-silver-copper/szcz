@@ -13,7 +13,7 @@ import { serve } from './server.mjs'
 const name = process.env.BROWSER ?? 'chromium'
 const trials = Number(process.env.TRIALS ?? 60)
 const seed = Number(process.env.SEED ?? 1)
-const WORLDS = 3 // each its own browser storage, side by side
+const WORLDS = name === 'webkit' ? 2 : 3 // each its own browser storage, side by side
 
 // --- damage
 
@@ -105,7 +105,12 @@ async function createWorld(server) {
 
   /** Quits the browser the hard way, which is all that helps when a page is frozen, and starts it again. */
   world.restart = async () => {
-    if (context) try { execFileSync('pkill', ['-9', '-f', home]) } catch {} // nothing left to kill
+    if (context) try {
+      for (const pid of String(execFileSync('pgrep', ['-f', home])).trim().split('\n')) {
+        // The whole group: a frozen page can outlive its browser.
+        try { process.kill(-Number(execFileSync('ps', ['-o', 'pgid=', '-p', pid])), 'SIGKILL') } catch {}
+      }
+    } catch {} // it was gone already
     await new Promise(resolve => setTimeout(resolve, 500))
     context = await playwright[name].launchPersistentContext(home, { viewport: { width: 900, height: 700 } })
     context.setDefaultTimeout(6000)
@@ -133,10 +138,12 @@ async function createWorld(server) {
     await box.fill(message, { timeout: 3000 })
     await box.press('Enter', { timeout: 3000 })
     await agent(world.page).getByText(`pong ${message}`).first().waitFor({ timeout: 4000 })
+    await new Promise(resolve => setTimeout(resolve, 800)) // some trouble comes a moment later
+    if (await within(3000, world.page.evaluate(() => Boolean(document.querySelector('#stage iframe:not(.waiting)')))) !== true) throw new Error('It died after answering')
   }
   const press = async name => {
     const { page } = world
-    if (!await page.locator('dialog').isVisible()) await page.locator('#history:enabled').click()
+    if (new URL(page.url()).search !== '?safe' && !await page.locator('dialog').isVisible()) await page.locator('#history:enabled').click()
     await page.getByRole('button', { name }).click()
   }
   const reset = async () => {
@@ -147,9 +154,10 @@ async function createWorld(server) {
   const CLIMB = [
     () => world.visit(),
     reset,
-    async () => { await world.visit('?safe'); await reset() },
+    async () => { await world.visit('?safe'); await world.page.locator('dialog').waitFor(); await reset() },
     async () => {
       await world.visit('?safe')
+      await world.page.locator('dialog').waitFor()
       await press('Erase everything')
       await agent(world.page).getByRole('heading', { name: 'This page can rewrite itself' }).waitFor()
     },
@@ -222,13 +230,14 @@ const jobs = [
 
 const began = Date.now()
 await Promise.all(Array.from({ length: WORLDS }, async () => {
-  let world = await createWorld(server)
+  const fresh = async () => { for (let left = 3; ; left--) try { return await createWorld(server) } catch (error) { if (!left) throw error } }
+  let world = await fresh()
   while (jobs.length) {
     // One that is lost, or that broke the machine itself, is left behind.
-    try { if (await jobs.shift()(world) === 'lost') world = await createWorld(server) } catch (error) {
+    try { if (await jobs.shift()(world) === 'lost') world = await fresh() } catch (error) {
       report.machine++
       console.log('machine:', error.message.split('\n')[0])
-      world = await createWorld(server)
+      world = await fresh()
     }
   }
 }))

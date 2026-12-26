@@ -6,6 +6,7 @@ import { focusAgent, signInPanel, toast, versionsPanel, welcome } from './panels
 
 const PROBE_MS = 8000
 const LIVE_MS = 10000
+const CRASH_MS = 3000 // how long a start with errors may still take
 const stage = document.getElementById('stage')
 const statusLine = document.getElementById('status')
 const frames = new Set()
@@ -140,12 +141,20 @@ async function check() {
   } finally { closeFrame(frame) }
 }
 
+let boots = 0
+
 async function boot() {
-  const frame = openFrame('live')
-  const started = await Promise.race([frame.ready.then(() => true), sleep(LIVE_MS)])
-  if (started) return show(frame)
-  const reason = frame.errors.join('\n') || `it did not start within ${LIVE_MS / 1000} seconds`
-  closeFrame(frame)
+  const mine = ++boots // a reset may come while broken versions are still being tried
+  let reason = 'its files are gone'
+  if (store.sound(await store.tree('live'))) {
+    const frame = openFrame('live')
+    const started = await Promise.race([frame.ready.then(() => true), frame.failed.then(() => sleep(CRASH_MS)), sleep(LIVE_MS)])
+    if (mine !== boots) return closeFrame(frame)
+    if (started) return show(frame)
+    reason = frame.errors.join('\n') || `it did not start within ${LIVE_MS / 1000} seconds`
+    closeFrame(frame)
+  }
+  if (mine !== boots) return
   const step = await store.stepBack()
   if (!step) {
     say('The agent did not start. Open Versions to restore or reset it.')
