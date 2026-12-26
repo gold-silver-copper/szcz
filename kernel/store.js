@@ -8,7 +8,10 @@ const open = () => opening ??= new Promise((resolve, reject) => {
     request.result.createObjectStore('kv')
     request.result.createObjectStore('snapshots', { keyPath: 'id', autoIncrement: true })
   }
-  request.onsuccess = () => resolve(request.result)
+  request.onsuccess = () => {
+    request.result.onversionchange = () => request.result.close() // another tab erases everything
+    resolve(request.result)
+  }
   request.onerror = () => reject(request.error)
 })
 
@@ -47,6 +50,9 @@ export const updateWork = change => transact(['trees'], 'readwrite', async trees
 
 export const changes = (before, after) => [...new Set([...before.keys(), ...after.keys()])].filter(path => before.get(path) !== after.get(path)).sort()
 
+/** Whether there is anything to run, whatever a broken version may have put there. */
+export const sound = tree => tree instanceof Map && typeof tree.get('app/index.html') === 'string'
+
 const KEEP = 40
 
 /** Makes `files` what runs, as a new version. */
@@ -72,17 +78,23 @@ export const restore = id => everything(async (trees, snapshots, kv) => {
   kv.put(id, 'head')
 })
 
-/** Goes back one version after a failed start. `work` keeps the broken code, to be repaired. */
+/** Goes back to the last sound version after a failed start. `work` keeps the broken code, to be repaired. */
 export const stepBack = () => everything(async (trees, snapshots, kv) => {
   const all = await done(snapshots.getAll())
   const head = await done(kv.get('head'))
   const from = all.findIndex(({ id }) => id === head)
-  if (from < 1) return null
-  const to = all[from - 1]
+  const to = all.slice(0, Math.max(from, 0)).findLast(({ tree }) => sound(tree))
+  if (!to) return null
   trees.put(to.tree, 'live')
   kv.put(to.id, 'head')
   return { from: all[from].label, to: to.label }
 })
+
+/** Deletes all of it, even if it cannot be opened any more. */
+export async function erase() {
+  (await opening?.catch(() => null))?.close()
+  await done(indexedDB.deleteDatabase('szcz'))
+}
 
 export function normalise(path) {
   const parts = String(path).split('/').filter(part => part && part !== '.')

@@ -6,6 +6,7 @@ import { focusAgent, signInPanel, toast, versionsPanel, welcome } from './panels
 
 const PROBE_MS = 8000
 const LIVE_MS = 10000
+const CRASH_MS = 3000 // how long a start with errors may still take
 const stage = document.getElementById('stage')
 const statusLine = document.getElementById('status')
 const frames = new Set()
@@ -140,12 +141,20 @@ async function check() {
   } finally { closeFrame(frame) }
 }
 
+let boots = 0
+
 async function boot() {
-  const frame = openFrame('live')
-  const started = await Promise.race([frame.ready.then(() => true), sleep(LIVE_MS)])
-  if (started) return show(frame)
-  const reason = frame.errors.join('\n') || `it did not start within ${LIVE_MS / 1000} seconds`
-  closeFrame(frame)
+  const mine = ++boots // the user may pick a version while broken ones are still being tried
+  let reason = 'its files are gone'
+  if (store.sound(await store.tree('live'))) {
+    const frame = openFrame('live')
+    const started = await Promise.race([frame.ready.then(() => true), frame.failed.then(() => sleep(CRASH_MS)), sleep(LIVE_MS)])
+    if (mine !== boots) return closeFrame(frame)
+    if (started) return show(frame)
+    reason = frame.errors.join('\n') || `it did not start within ${LIVE_MS / 1000} seconds`
+    closeFrame(frame)
+  }
+  if (mine !== boots) return
   const step = await store.stepBack()
   if (!step) {
     say('The agent did not start. Open Versions to restore or reset it.')
@@ -171,8 +180,16 @@ async function latestSeed() {
   return new Map(await Promise.all(paths.map(async path => [path, await (await load(path)).text()])))
 }
 
+/** Puts something else live, on a fresh page: a broken version may have harmed this one. */
+async function replace(change) {
+  boots++
+  await change()
+  location.reload()
+}
+
 const panelActions = {
-  latestSeed, boot,
+  restore: id => replace(() => store.restore(id)),
+  reset: () => replace(async () => store.plant('Reset to original', await latestSeed())),
   async install(label, tree) {
     await store.replaceWork(tree)
     const problem = await check()
@@ -180,9 +197,15 @@ const panelActions = {
       await store.replaceWork(await store.tree('live'))
       throw new Error(`It did not pass the test start: ${problem}`)
     }
-    await store.publish(label, tree)
-    await boot()
+    await replace(() => store.publish(label, tree))
   },
+  /** The last way out: like a first visit. */
+  erase: () => replace(async () => {
+    for (const frame of [...frames]) closeFrame(frame)
+    await store.erase()
+    for (const name of Object.keys(localStorage)) if (name.startsWith('szcz.')) localStorage.removeItem(name)
+    history.replaceState(null, '', location.pathname)
+  }),
 }
 
 /** Site updates reach people who changed nothing; everyone else can reset to get them. */
@@ -221,17 +244,21 @@ async function start() {
   for (const id of ['account', 'history']) document.getElementById(id).disabled = false // a click before this would be lost
   await accounts.finishOpenRouter().catch(error => toast(error.message))
   showAccount()
-  if (!await store.tree('live')) await store.plant('Original', await latestSeed())
-  // The way back in when a version freezes the page: it does not start until you pick one.
+  // The way back in when a version freezes the page or ruins the database: nothing is opened until you say so.
   if (new URLSearchParams(location.search).has('safe')) {
     history.replaceState(null, '', location.pathname + location.hash)
     say('The agent is not running. Restore a version, or reload to start the current one.')
     return versionsPanel(panelActions)
   }
+  if (!await store.tree('live')) await store.plant('Original', await latestSeed())
   await boot()
   if (accounts.event?.kind === 'new') welcome()
   else if (accounts.event?.kind === 'error') signInPanel(accounts, accounts.event.message)
   followSite().catch(error => console.warn('No site update:', error))
 }
 
-start().catch(error => { say(error.message); console.error(error) })
+start().catch(error => {
+  console.error(error)
+  say(error.message)
+  if (accounts) versionsPanel(panelActions, error.message)
+})
