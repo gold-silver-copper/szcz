@@ -4,20 +4,13 @@ import { compact, contextSize } from './compact.js'
 import { startEffects } from './effects.js'
 import { highlight, languageOf } from './highlight.js'
 import { systemPrompt } from './prompt.js'
-import { tools } from './tools.js'
+import { memory, tools } from './tools.js'
 import { createView, element } from './view.js'
 
 const kernel = parent.szcz.connect(window)
 const $ = id => document.getElementById(id)
 const input = $('input')
 const view = createView($('log'))
-
-const IDEAS = [
-  'Build an ASCII aquarium',
-  'Make a tiny drum machine',
-  'Code a neon snake game',
-  'Spin a wireframe cube',
-]
 
 // --- chats: each has its own address, and the address without one is the home page
 
@@ -90,6 +83,7 @@ function follow(change) {
 
 async function draw() {
   view.clear()
+  if (document.activeElement !== $('notes')) $('notes').value = await memory(kernel)
   chat.transcript.forEach(view.entry)
   const index = await chats()
   $('chats').replaceChildren(...index.map(({ id, title, time }) => element('li', {},
@@ -181,7 +175,7 @@ async function runMine(source) {
 const go = () => work('waiting', '', async (mine, options) => {
   const here = work => (...args) => { if (chat === mine) work(...args) }
   await run({
-    ...options, tools, system: systemPrompt(await kernel.fs.list()),
+    ...options, tools, system: systemPrompt(await kernel.fs.list(), await memory(kernel)),
     context: { kernel, show },
     save: () => save(mine),
     on: {
@@ -272,6 +266,7 @@ input.onkeydown = event => {
     event.preventDefault()
   }
 }
+$('notes').oninput = () => kernel.kv.set('memory', $('notes').value)
 $('card').onclick = event => { if (event.target === $('card') || event.target === $('tools')) input.focus() }
 $('stop').onclick = stop
 addEventListener('keydown', event => { if (event.key === 'Escape' && !event.isComposing && !event.defaultPrevented) stop() })
@@ -299,7 +294,6 @@ $('efforts').onchange = () => kernel.llm.choose({ effort: $('efforts').value })
 
 // --- start
 
-$('ideas').append(...IDEAS.map(text => element('li', {}, element('button', { type: 'button', textContent: text, onclick: () => submit(text) }))))
 addEventListener('hashchange', async () => { await openChat(); input.focus() })
 await openChat()
 addEventListener('account', showModels)

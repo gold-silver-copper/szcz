@@ -138,17 +138,18 @@ header time { margin-left:1em }
 #tools select { color:#b6e7d5 }
 #log { background:#030909f5; padding:0 1rem; margin:0 -1rem }
 #home ul { margin:0; padding:0; list-style:none }
-#ideas { display:grid; grid-template-columns:repeat(2,1fr); gap:.5rem .75rem; margin-top:1rem !important; counter-reset:demo }
-#ideas button { background:#05110ff5; border:1px solid #214c40; padding:.68rem .95rem; font-size:.89rem; color:#bfdfd4; text-align:left; width:100%; height:100% }
-#ideas li { counter-increment:demo }
-#ideas button::before { content:'[0' counter(demo) '] '; color:var(--fox) }
-#ideas button:hover { background:var(--tint); color:white; border-color:var(--fox) }
-#earlier { margin:3rem 0; background:#030909f5; padding:1rem; font-size:.92rem }
+#memory { display:block; margin-top:1rem; padding:1rem; background:#05110ff5; border:1px solid #214c40; font-size:.92rem }
+#memory:focus-within { border-color:var(--fox) }
+#memory b { font-size:.8rem; font-weight:400; text-transform:uppercase; letter-spacing:.15em; color:var(--fox) }
+#memory b::before { content:'// ' }
+#memory span { margin-left:.6em; font-size:.8rem; color:var(--grey) }
+#notes { display:block; width:100%; max-height:40dvh; margin-top:.5rem; resize:none; outline:0; field-sizing:content; min-height:4.8em; caret-color:var(--fox) }
+#notes::placeholder { color:var(--grey) }
+#earlier { margin:1rem 0 3rem; background:#030909f5; padding:1rem; font-size:.92rem }
 #earlier h2 { margin:0 0 .5rem; font-size:.8rem; text-transform:uppercase; font-weight:400; letter-spacing:.15em; color:var(--grey) }
 #earlier h2::before { content:'// '; color:var(--fox) }
 @media(max-width:42rem) {
   .home header { inset:1rem .6rem auto }
-  #ideas { grid-template-columns:1fr; gap:.35rem }
   #tools small, #send span { display:none }
   #tools select { min-width:0 }
   #send { margin-left:auto }

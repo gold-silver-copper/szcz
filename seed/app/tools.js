@@ -3,6 +3,9 @@ const clip = text => text.length > LIMIT ? `${text.slice(0, LIMIT)}\n… cut, ${
 const string = description => ({ type: 'string', description })
 const object = (properties, required = Object.keys(properties)) => ({ type: 'object', properties, required, additionalProperties: false })
 
+/** What people and the agent want it to know in every chat, a line each. */
+export const memory = async kernel => String(await kernel.kv.get('memory') ?? '')
+
 export const tools = [
   {
     name: 'read',
@@ -55,6 +58,18 @@ export const tools = [
     ].join(' '),
     parameters: object({ code: string('For example: return (await fs.list()).length'), where: { type: 'string', enum: ['page', 'worker'] } }),
     run: ({ code, where }, context) => where === 'worker' ? inWorker(code, context) : inPage(code, context),
+  },
+  {
+    name: 'remember',
+    description: 'Change your memory: the lines you get with every chat, which the user sees and edits on the start page. Keep it to what stays useful: who they are, how they like things, what you are building together, what you learned the hard way. Never put secrets in it.',
+    parameters: object({ note: string('A short line to add'), forget: string('A line to remove, copied exactly') }, []),
+    async run({ note, forget }, { kernel }) {
+      const lines = (await memory(kernel)).split('\n').filter(line => line.trim())
+      if (forget && !lines.includes(forget)) throw new Error('There is no such line. Memory is now:\n' + lines.join('\n'))
+      const kept = lines.filter(line => line !== forget && line !== note)
+      await kernel.kv.set('memory', [...kept, ...note ? [note] : []].join('\n'))
+      return forget ? note ? 'Replaced' : 'Forgotten' : 'Remembered'
+    },
   },
   {
     name: 'apply',

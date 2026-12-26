@@ -446,6 +446,29 @@ test('two chats opened quickly end on the last one, and your JavaScript never sp
   assert.deepEqual(last(server.mock.requests).messages.map(({ role }) => role), ['system', 'user', 'assistant', 'tool', 'user'])
 })
 
+test('memory is shared by people and the agent, in every chat', async () => {
+  await open()
+  await connect()
+  await agent().locator('#notes').fill('I am Kim.')
+  server.mock.script = [
+    { calls: [['remember', { note: 'Likes short answers.' }]] }, { text: 'Noted.' },
+    { calls: [['remember', { forget: 'I am Kim.', note: 'I am Sam.' }]] }, { text: 'Changed.' },
+  ]
+  await say('be brief')
+  await agent().getByText('Noted.').waitFor()
+  assert.match(server.mock.requests[0].messages[0].content, /I am Kim\./)
+  await page.getByRole('link', { name: 'szcz' }).click()
+  await agent().getByRole('heading', { name: 'self-modifying coding agent' }).waitFor()
+  assert.equal(await agent().locator('#notes').inputValue(), 'I am Kim.\nLikes short answers.')
+  await say('call me Sam')
+  await agent().getByText('Changed.').waitFor()
+  assert.match(server.mock.requests[2].messages[0].content, /Likes short answers\./, 'another chat knows it too')
+  await page.goto(server.origin + '/szcz/')
+  await agent().locator('#input').waitFor()
+  assert.equal(await agent().locator('#notes').inputValue(), 'Likes short answers.\nI am Sam.')
+  await page.screenshot({ path: `shots/${name}-memory.png` })
+})
+
 test('two tabs with the same chat keep each other\'s messages', async () => {
   await open()
   await connect()
