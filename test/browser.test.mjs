@@ -69,8 +69,10 @@ test('the agent rewrites itself and carries on in the new version', async () => 
   await agent().getByText('No click needed.').waitFor()
 
   await page.locator('#history').click()
+  const reloaded = page.waitForEvent('load') // until then the old page is still there
   await page.locator('dialog li', { hasText: 'Original' }).getByRole('button').click()
-  await page.locator('dialog').waitFor({ state: 'detached' })
+  await reloaded
+  await agent().locator('#input').waitFor()
   assert.notEqual(await agent().locator('body').evaluate(body => getComputedStyle(body).backgroundColor), 'rgb(1, 2, 3)')
 })
 
