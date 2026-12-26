@@ -2,19 +2,16 @@
 // changes before they go live, keeps versions, and holds the credentials.
 import * as store from './store.js'
 import { createAccounts } from './accounts.js'
-import { playModel, rehearse } from './rehearsal.js'
+import { playModel, rehearse, sleep } from './rehearsal.js'
 import { focusAgent, signInPanel, toast, versionsPanel, welcome } from './panels.js'
 
-const PROBE_MS = 8000
+const START_MS = 10000
 const ANSWER_MS = 4000
-const LIVE_MS = 10000
-const CRASH_MS = 3000 // how long a start with errors may still take
 const stage = document.getElementById('stage')
 const statusLine = document.getElementById('status')
 const frames = new Set()
 /** Passes a change on to the agent's page, as an ordinary event. */
 const tell = name => { for (const { el } of frames) el.contentWindow.dispatchEvent(new Event(name)) }
-const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
 
 let accounts
 let tested = null
@@ -104,13 +101,16 @@ function openFrame(mode) {
   el.title = mode === 'probe' ? 'Test start' : 'Agent'
   el.className = 'waiting'
   const frame = { el, mode, errors: [], play: mode === 'probe' ? playModel(accounts.status()) : null }
-  frame.ready = new Promise(resolve => { frame.markReady = resolve })
+  frame.ready = new Promise(resolve => { frame.markReady = () => resolve(true) })
   frame.failed = new Promise(resolve => { frame.fail = resolve })
   el.src = `./vfs/${mode === 'probe' ? 'work' : 'live'}/app/index.html`
   frames.add(frame)
   stage.append(el)
   return frame
 }
+
+/** Whether it got ready in time. One that reports an error gets only `grace` more. */
+const starts = (frame, grace) => Promise.race([frame.ready, frame.failed.then(() => sleep(grace)), sleep(START_MS)])
 
 function closeFrame(frame) {
   frames.delete(frame)
@@ -135,14 +135,11 @@ async function check() {
   try { localStorage.setItem(TESTING, '1') } catch {} // it may be full
   const frame = openFrame('probe')
   try {
-    const started = await Promise.race([frame.ready.then(() => true), frame.failed.then(() => sleep(300)), sleep(PROBE_MS)])
+    const started = await starts(frame, 300)
     if (started) await sleep(400)
     if (frame.errors.length) return frame.errors.join('\n')
-    if (!started) return `The page did not call kernel.ready() within ${PROBE_MS / 1000} seconds`
-    const usable = box => { const { width, height } = box.getBoundingClientRect(); return !box.disabled && width > 20 && height > 5 }
-    const box = [...frame.el.contentDocument.querySelectorAll('textarea, input, [contenteditable]')].find(usable)
-    if (!box) return 'There is no visible text box left, so nobody could talk to you any more'
-    const deaf = await rehearse(frame.play, frame.el, box, ANSWER_MS)
+    if (!started) return `The page did not call kernel.ready() within ${START_MS / 1000} seconds`
+    const deaf = await rehearse(frame, ANSWER_MS)
     if (frame.errors.length || deaf) return ['In the rehearsal:', ...frame.errors, deaf].filter(Boolean).join('\n')
     tested = work
     return null
@@ -156,10 +153,10 @@ async function boot() {
   let reason = 'its files are gone'
   if (store.sound(await store.tree('live'))) {
     const frame = openFrame('live')
-    const started = await Promise.race([frame.ready.then(() => true), frame.failed.then(() => sleep(CRASH_MS)), sleep(LIVE_MS)])
+    const started = await starts(frame, 3000)
     if (mine !== boots) return closeFrame(frame)
     if (started) return show(frame)
-    reason = frame.errors.join('\n') || `it did not start within ${LIVE_MS / 1000} seconds`
+    reason = frame.errors.join('\n') || `it did not start within ${START_MS / 1000} seconds`
     closeFrame(frame)
   }
   if (mine !== boots) return

@@ -52,7 +52,7 @@ const chats = async () => [await kernel.kv.get('chats')].flat().filter(one => ty
 
 async function save(saved) {
   if (!saved.transcript.length) return // a new chat is saved with its first message, which names it
-  saved.title ||= saved.transcript[0].text.slice(0, 60)
+  saved.title ||= saved.transcript.find(({ text }) => !text.startsWith('[kernel]'))?.text.slice(0, 60)
   await kernel.kv.set('chat:' + saved.id, saved)
   const index = await chats()
   if (index[0]?.id !== saved.id) await kernel.kv.set('chats', [{ id: saved.id, title: saved.title, time: Date.now() }, ...index.filter(({ id }) => id !== saved.id)])
@@ -112,7 +112,7 @@ function doing(state, detail = '') {
 }
 
 /** Runs one thing at a time, showing that it does. `task` gets the chat it is for, which may not stay the open one. */
-async function work(state, detail, task, text) {
+async function work(state, detail, task) {
   const controller = running = new AbortController()
   const [mine, began] = [chat, performance.now()]
   const tick = () => { $('clock').textContent = `${Math.round((performance.now() - began) / 1000)}s${chat.queue.length ? ` · ${chat.queue.length} queued` : ''}` }
@@ -120,10 +120,7 @@ async function work(state, detail, task, text) {
   tick()
   doing(state, detail)
   try {
-    if (text) {
-      chat.title ||= text.slice(0, 60)
-      await Promise.all([...chat.queue.splice(0), text].map(record)) // what waited goes first, so that you have the last word
-    }
+    await Promise.all(chat.queue.splice(0).map(record)) // now, so that you see it even if the model cannot be reached
     const { selected, effort } = await kernel.llm.models()
     if (!selected) throw new Error('This account has no usable models.')
     await task(mine, { chat: mine, llm: kernel.llm, model: selected.id, effort, window: selected.context, signal: controller.signal })
@@ -151,8 +148,8 @@ async function submit(text) {
   if (text.startsWith('/') && menu.run(text)) return
   if (text.startsWith('!')) return runMine(text.slice(1).trim())
   if (!kernel.llm.status().signedIn) { input.value = text; return kernel.signIn() }
-  if (running) chat.queue.push(text)
-  else await go(text)
+  chat.queue.push(text)
+  if (!running) await go()
 }
 
 /** "! code" runs JavaScript yourself. The model sees it with your next message. */
@@ -164,7 +161,7 @@ async function runMine(source) {
   else await record(text)
 }
 
-const go = text => work('waiting', '', async (mine, options) => {
+const go = () => work('waiting', '', async (mine, options) => {
   const here = work => (...args) => { if (chat === mine) work(...args) }
   await run({
     ...options, tools, system: systemPrompt(await kernel.fs.list()),
@@ -179,7 +176,7 @@ const go = text => work('waiting', '', async (mine, options) => {
       entry: here(entry => { follow(() => view.entry(entry)); showContext() }),
     },
   })
-}, text)
+})
 
 const compactNow = focus => running ? note('It does that by itself when needed. Wait until I am done, or press Escape.')
   : work('writing', 'a summary of the earlier messages', async (mine, options) => {

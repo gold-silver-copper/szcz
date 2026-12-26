@@ -8,7 +8,7 @@ import { mkdir, mkdtemp, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import playwright from 'playwright'
-import { serve } from './server.mjs'
+import { agentIn as agent, connectTo, serve } from './server.mjs'
 
 const name = process.env.BROWSER ?? 'chromium'
 const trials = Number(process.env.TRIALS ?? 60)
@@ -95,9 +95,6 @@ const SABOTAGE = {
 
 const HUNG = Symbol('hung')
 const within = (ms, work) => Promise.race([work.catch(error => ({ error })), new Promise(resolve => setTimeout(resolve, ms, HUNG))])
-const agent = page => page.frameLocator('#stage iframe:not(.waiting)')
-
-let original
 
 async function createWorld(server) {
   const home = await mkdtemp(join(tmpdir(), 'szcz-fuzz-'))
@@ -129,17 +126,9 @@ async function createWorld(server) {
     if (await within(6000, world.page.evaluate(() => 1)) !== 1) await world.restart()
     await go().catch(async () => { await world.restart(); await go() })
   }
-  world.connect = async () => {
-    const { page } = world
-    await page.locator('#account:enabled').click()
-    await page.getByText('Ollama, llama.cpp or another endpoint').click()
-    await page.locator('#base').fill(`${server.origin}/mock/v1`)
-    await page.getByRole('button', { name: 'Connect', exact: true }).click()
-    await page.locator('dialog').waitFor({ state: 'detached' })
-  }
   /** Whether a message gets there and its answer comes back. */
   world.talk = async () => {
-    if (await world.page.locator('#account:enabled').textContent({ timeout: 3000 }) === 'Sign in') await world.connect()
+    if (await world.page.locator('#account:enabled').textContent({ timeout: 3000 }) === 'Sign in') await connectTo(server.origin, world.page)
     const message = `ping ${++said}`
     const box = agent(world.page).locator('textarea:visible').first()
     await box.fill(message, { timeout: 3000 })
@@ -160,17 +149,13 @@ async function createWorld(server) {
     await world.page.waitForFunction(() => !window.old && document.querySelector('#stage iframe:not(.waiting)'))
     await agent(world.page).locator('#input').waitFor()
   }
-  const reset = () => replace('Reset to original')
-  world.reset = reset
+  world.reset = () => replace('Reset to original')
+  const safely = async name => { await world.visit('?safe'); await world.page.locator('dialog').waitFor(); await replace(name) }
   const CLIMB = [
     () => world.visit(),
-    reset,
-    async () => { await world.visit('?safe'); await world.page.locator('dialog').waitFor(); await reset() },
-    async () => {
-      await world.visit('?safe')
-      await world.page.locator('dialog').waitFor()
-      await replace('Erase everything')
-    },
+    world.reset,
+    () => safely('Reset to original'),
+    () => safely('Erase everything'),
   ]
   /** How far up the ladder one has to go to talk to it again. */
   world.recover = async () => {
@@ -199,7 +184,6 @@ async function createWorld(server) {
   await world.restart()
   await world.visit()
   await world.talk()
-  original ??= await world.source()
   return world
 }
 
@@ -209,16 +193,12 @@ const server = await serve({ hurry: true })
 const report = { browser: name, seed, trials, rejected: 0, live: 0, froze: 0, machine: 0, levels: { 0: 0, 1: 0, 2: 0, 3: 0, lost: 0 }, notable: [], refused: [] }
 
 async function run(world, what, changes) {
-  const source = await world.source()
-  const earlier = Object.keys(source).filter(path => source[path] !== original[path]) // damage it already had
-  const began = Date.now()
   const outcome = await world.apply(changes)
-  const details = { what, ms: Date.now() - began, earlier, changes }
   if (outcome.error) throw outcome.error // it was not damaged, so there is nothing to learn
   if (outcome === HUNG) report.froze++
   else if (outcome.problem) report.rejected++
   else report.live++
-  if (outcome === HUNG || outcome.problem?.startsWith('In the rehearsal:')) report.refused.push({ ...details, problem: outcome.problem ?? 'froze' })
+  if (outcome === HUNG || outcome.problem?.startsWith('In the rehearsal:')) report.refused.push({ what, changes, problem: outcome.problem ?? 'froze' })
   if (outcome.problem === undefined) await new Promise(resolve => setTimeout(resolve, 600)) // let delayed trouble happen
   const { level, tried } = await world.recover()
   report.levels[level]++
