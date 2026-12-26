@@ -2,8 +2,8 @@
 // message, and plays the model in the language of the provider in use: it asks
 // for a tool first, if it can, and then says a word that has to appear on the page.
 export const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
-const [id, name, args] = ['rehearsal', 'read', '{"path":"app/index.html"}']
-/** What each format sends for a text, or for a call of the read tool if there is none. */
+const [id, name, args] = ['rehearsal', 'js', '{"note":"Rehearsal","code":"return 6 * 7"}']
+/** What each format sends for a text, or for a call of the js tool if there is none. */
 const REPLY = {
   responses: text => [
     ...text ? [{ type: 'response.output_text.delta', delta: text }] : [],

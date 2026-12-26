@@ -22,6 +22,7 @@ export async function serve({ hurry = false } = {}) {
         path += 'index.html'
       }
       let body = await readFile(join(root, path))
+      if (path === '/sw.js' && mock.worker) body = mock.worker // an older one
       if (hurry && path.endsWith('kernel/main.js')) body = String(body).replace(/_MS = \d+/g, '_MS = 2500')
       response.writeHead(200, { 'content-type': types[extname(path)] ?? 'text/plain' }).end(body)
     } catch { response.writeHead(404).end() }
