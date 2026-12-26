@@ -148,7 +148,7 @@ async function createWorld(server) {
   }
   const reset = async () => {
     await press('Reset to original')
-    await world.page.locator('dialog').waitFor({ state: 'detached' })
+    await agent(world.page).locator('#input').waitFor()
   }
   world.reset = reset
   const CLIMB = [

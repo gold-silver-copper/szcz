@@ -115,7 +115,7 @@ function readExport({ szcz, files }) {
   return new Map(Object.entries(files).map(([path, text]) => [store.normalise(path), text]))
 }
 
-export async function versionsPanel({ boot, install, latestSeed, erase }, message = '') {
+export async function versionsPanel({ restore, reset, install, erase }, message = '') {
   const versions = await store.versions().catch(() => []) // this panel has to open whatever happened to them
   dialog('Versions', message, attempt => {
     const file = h('input', { type: 'file', accept: '.json', hidden: true, onchange: () => attempt(async () => {
@@ -125,9 +125,9 @@ export async function versionsPanel({ boot, install, latestSeed, erase }, messag
     return [
       h('p', { textContent: 'Every change the agent makes to itself is a version.' }),
       h('ol', {}, ...versions.map(({ id, label, time, current }) => h('li', {}, h('b', { textContent: label }), ' ', h('time', { textContent: new Date(time).toLocaleString() }), ' ',
-        current ? '(current)' : button('Restore', () => attempt(async () => { await store.restore(id); await boot() }))))),
+        current ? '(current)' : button('Restore', () => attempt(() => restore(id)))))),
       h('p', {}, button('Export', () => attempt(exportLive)), ' ', button('Import', () => file.click()), file, ' ',
-        button('Reset to original', () => attempt(async () => { await store.plant('Reset to original', await latestSeed()); await boot() })), ' ',
+        button('Reset to original', () => attempt(reset)), ' ',
         button('Erase everything', () => { if (confirm('Delete all chats, versions and saved keys from this browser?')) attempt(erase) })),
     ]
   })

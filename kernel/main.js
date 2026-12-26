@@ -144,7 +144,7 @@ async function check() {
 let boots = 0
 
 async function boot() {
-  const mine = ++boots // a reset may come while broken versions are still being tried
+  const mine = ++boots // the user may pick a version while broken ones are still being tried
   let reason = 'its files are gone'
   if (store.sound(await store.tree('live'))) {
     const frame = openFrame('live')
@@ -180,15 +180,16 @@ async function latestSeed() {
   return new Map(await Promise.all(paths.map(async path => [path, await (await load(path)).text()])))
 }
 
+/** Puts something else live, on a fresh page: a broken version may have harmed this one. */
+async function replace(change) {
+  boots++
+  await change()
+  location.reload()
+}
+
 const panelActions = {
-  latestSeed, boot,
-  /** The last way out: like a first visit. */
-  async erase() {
-    for (const frame of [...frames]) closeFrame(frame)
-    await store.erase()
-    for (const name of Object.keys(localStorage)) if (name.startsWith('szcz.')) localStorage.removeItem(name)
-    location.replace(location.pathname)
-  },
+  restore: id => replace(() => store.restore(id)),
+  reset: () => replace(async () => store.plant('Reset to original', await latestSeed())),
   async install(label, tree) {
     await store.replaceWork(tree)
     const problem = await check()
@@ -196,9 +197,15 @@ const panelActions = {
       await store.replaceWork(await store.tree('live'))
       throw new Error(`It did not pass the test start: ${problem}`)
     }
-    await store.publish(label, tree)
-    await boot()
+    await replace(() => store.publish(label, tree))
   },
+  /** The last way out: like a first visit. */
+  erase: () => replace(async () => {
+    for (const frame of [...frames]) closeFrame(frame)
+    await store.erase()
+    for (const name of Object.keys(localStorage)) if (name.startsWith('szcz.')) localStorage.removeItem(name)
+    history.replaceState(null, '', location.pathname)
+  }),
 }
 
 /** Site updates reach people who changed nothing; everyone else can reset to get them. */
@@ -237,17 +244,21 @@ async function start() {
   for (const id of ['account', 'history']) document.getElementById(id).disabled = false // a click before this would be lost
   await accounts.finishOpenRouter().catch(error => toast(error.message))
   showAccount()
-  if (!await store.tree('live')) await store.plant('Original', await latestSeed())
-  // The way back in when a version freezes the page: it does not start until you pick one.
+  // The way back in when a version freezes the page or ruins the database: nothing is opened until you say so.
   if (new URLSearchParams(location.search).has('safe')) {
     history.replaceState(null, '', location.pathname + location.hash)
     say('The agent is not running. Restore a version, or reload to start the current one.')
     return versionsPanel(panelActions)
   }
+  if (!await store.tree('live')) await store.plant('Original', await latestSeed())
   await boot()
   if (accounts.event?.kind === 'new') welcome()
   else if (accounts.event?.kind === 'error') signInPanel(accounts, accounts.event.message)
   followSite().catch(error => console.warn('No site update:', error))
 }
 
-start().catch(error => { say(error.message); console.error(error) })
+start().catch(error => {
+  console.error(error)
+  say(error.message)
+  if (accounts) versionsPanel(panelActions, error.message)
+})
