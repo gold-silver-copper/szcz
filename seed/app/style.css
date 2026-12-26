@@ -85,6 +85,7 @@ figure { margin: 0; }
 .added { color: var(--green); }
 .removed { color: var(--red); }
 .step pre { max-height: 24rem; overflow: auto; margin: .3rem 0 .5rem 1.4rem; padding: .6rem .8rem; background: var(--tint); font-size: inherit; }
+.step img { display: block; max-width: calc(100% - 1.4rem); margin: .3rem 0 .5rem 1.4rem; border: 1px solid var(--line); }
 .step pre.output { color: var(--grey); }
 .output { padding: 0 1rem; color: var(--grey); }
 .diff div { margin: 0 -.8rem; padding: 0 .8rem; color: var(--text); }
@@ -138,13 +139,6 @@ header time { margin-left:1em }
 #tools select { color:#b6e7d5 }
 #log { background:#030909f5; padding:0 1rem; margin:0 -1rem }
 #home ul { margin:0; padding:0; list-style:none }
-#memory { display:block; margin-top:1rem; padding:1rem; background:#05110ff5; border:1px solid #214c40; font-size:.92rem }
-#memory:focus-within { border-color:var(--fox) }
-#memory b { font-size:.8rem; font-weight:400; text-transform:uppercase; letter-spacing:.15em; color:var(--fox) }
-#memory b::before { content:'// ' }
-#memory span { margin-left:.6em; font-size:.8rem; color:var(--grey) }
-#notes { display:block; width:100%; max-height:40dvh; margin-top:.5rem; resize:none; outline:0; field-sizing:content; min-height:4.8em; caret-color:var(--fox) }
-#notes::placeholder { color:var(--grey) }
 #earlier { margin:1rem 0 3rem; background:#030909f5; padding:1rem; font-size:.92rem }
 #earlier h2 { margin:0 0 .5rem; font-size:.8rem; text-transform:uppercase; font-weight:400; letter-spacing:.15em; color:var(--grey) }
 #earlier h2::before { content:'// '; color:var(--fox) }

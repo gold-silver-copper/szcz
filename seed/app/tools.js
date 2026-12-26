@@ -1,10 +1,9 @@
+import { act, ACTS, describe, picture } from './hands.js'
+
 const LIMIT = 30000
 const clip = text => text.length > LIMIT ? `${text.slice(0, LIMIT)}\n… cut, ${text.length - LIMIT} more characters` : text
 const string = description => ({ type: 'string', description })
 const object = (properties, required = Object.keys(properties)) => ({ type: 'object', properties, required, additionalProperties: false })
-
-/** What people and the agent want it to know in every chat, a line each. */
-export const memory = async kernel => String(await kernel.kv.get('memory') ?? '')
 
 export const tools = [
   {
@@ -60,15 +59,23 @@ export const tools = [
     run: ({ code, where }, context) => where === 'worker' ? inWorker(code, context) : inPage(code, context),
   },
   {
-    name: 'remember',
-    description: 'Change your memory: the lines you get with every chat, which the user sees and edits on the start page. Keep it to what stays useful: who they are, how they like things, what you are building together, what you learned the hard way. Never put secrets in it.',
-    parameters: object({ note: string('A short line to add'), forget: string('A line to remove, copied exactly') }, []),
-    async run({ note, forget }, { kernel }) {
-      const lines = (await memory(kernel)).split('\n').filter(line => line.trim())
-      if (forget && !lines.includes(forget)) throw new Error('There is no such line. Memory is now:\n' + lines.join('\n'))
-      const kept = lines.filter(line => line !== forget && line !== note)
-      await kernel.kv.set('memory', [...kept, ...note ? [note] : []].join('\n'))
-      return forget ? note ? 'Replaced' : 'Forgotten' : 'Remembered'
+    name: 'use',
+    description: 'Use your draft like a person would. The edited files run live beside the chat, where the user watches your cursor. Does the steps in order, then tells you what the page says, what went wrong, and shows you a picture. No steps means just looking. It starts afresh when files have changed, and otherwise goes on where you left it.',
+    parameters: object({ steps: { type: 'array', items: object({
+      do: { type: 'string', enum: ACTS },
+      on: string('What to click, type into or scroll to: words on it, a CSS selector, or "x,y" in the picture'),
+      text: string('What to type, or for key one key: a, Enter, ArrowLeft, " "'),
+      ms: { type: 'number', description: 'How long to wait or to hold the key' },
+    }, ['do']) } }),
+    async run({ steps = [] }, { kernel, signal }) {
+      const { window: draft, errors } = await kernel.draft()
+      const done = errors.length ? [] : await act(draft, steps, signal)
+      await new Promise(resolve => setTimeout(resolve, 300))
+      const image = await picture(draft)
+      return {
+        text: clip([...done, ...errors.length ? ['Errors:', ...errors] : ['No errors.'], '', describe(draft), ...image ? [] : ['(This browser cannot make a picture of it.)']].join('\n')),
+        image, error: errors.length > 0,
+      }
     },
   },
   {

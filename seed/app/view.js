@@ -94,6 +94,7 @@ export function createView(log) {
       if (!node) return
       node.dataset.state = entry.error ? 'failed' : 'done'
       if (entry.ms > 99) node.firstChild.append(element('time', { textContent: seconds(entry.ms) }))
+      if (entry.image) node.append(element('img', { src: entry.image, alt: 'What the draft looks like' }))
       node.append(element('pre', { className: 'output', textContent: entry.text }))
       if (entry.error) node.open = true
     }

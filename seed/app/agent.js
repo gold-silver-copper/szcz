@@ -8,12 +8,18 @@ export function repair(transcript) {
     ...entry.calls.filter(call => !answered.has(call.id)).map(({ id, name }) => ({ role: 'tool', id, name, text: 'Interrupted before it finished.' }))])
 }
 
+/** Only the latest pictures go to the model, if it can see at all. */
+const lookBack = (transcript, sees) => {
+  const kept = sees ? transcript.filter(({ image }) => image).slice(-2) : []
+  return transcript.map(entry => entry.image && !kept.includes(entry) ? { ...entry, image: null, text: `${entry.text}\n(${sees ? 'The picture is gone; look again if you need one.' : 'This model cannot see pictures.'})` } : entry)
+}
+
 /**
  * Runs until the model stops calling tools. `chat` is `{ transcript, queue, resume }`
  * and is saved as it grows. A tool may return `{ text, after }`: `after` replaces
  * this page, so everything is saved first and the next page resumes the chat.
  */
-export async function run({ chat, llm, model, effort, window = WINDOW, system, tools, context, signal, save, on, maxTurns = 60 }) {
+export async function run({ chat, llm, model, effort, sees, window = WINDOW, system, tools, context, signal, save, on, maxTurns = 60 }) {
   chat.resume = false
   chat.transcript = repair(chat.transcript)
   await save() // first, so that a crash here cannot resume again and again
@@ -39,7 +45,7 @@ export async function run({ chat, llm, model, effort, window = WINDOW, system, t
     let [began, thoughtFor] = [performance.now(), 0]
     on.state?.('waiting')
     try {
-      for await (const part of stream({ llm, model, effort, system, tools, transcript: visible(chat.transcript), signal, onWait })) {
+      for await (const part of stream({ llm, model, effort, system, tools, transcript: lookBack(visible(chat.transcript), sees), signal, onWait })) {
         if (part.message) message = part.message
         else if (part.thinking) { thought += part.thinking; on.state?.('thinking'); on.thinking?.(part.thinking) }
         else {
@@ -78,6 +84,7 @@ export async function run({ chat, llm, model, effort, window = WINDOW, system, t
         entry.text = result.text
         entry.ms = Math.round(performance.now() - started)
         if (result.error) entry.error = true
+        if (result.image) entry.image = result.image
         after = result.after ?? null
       }
       await add(entry)

@@ -446,27 +446,35 @@ test('two chats opened quickly end on the last one, and your JavaScript never sp
   assert.deepEqual(last(server.mock.requests).messages.map(({ role }) => role), ['system', 'user', 'assistant', 'tool', 'user'])
 })
 
-test('memory is shared by people and the agent, in every chat', async () => {
+test('it tries its draft with its own eyes and hands', async () => {
   await open()
   await connect()
-  await agent().locator('#notes').fill('I am Kim.')
+  const code = `const pad = document.createElement('canvas'); pad.id = 'pad'; pad.width = 80; pad.height = 80; pad.style.cssText = 'position:fixed;left:0;top:200px;width:80px;height:80px'; document.body.append(pad)
+const paint = colour => { const pen = pad.getContext('2d'); pen.fillStyle = colour; pen.fillRect(0, 0, 80, 80) }
+paint('rgb(200, 0, 0)'); pad.onclick = () => { document.title = 'pressed'; paint('rgb(0, 0, 200)') }
+addEventListener('keydown', event => { if (event.key === 'ArrowLeft') document.body.append('left!') })\n`
   server.mock.script = [
-    { calls: [['remember', { note: 'Likes short answers.' }]] }, { text: 'Noted.' },
-    { calls: [['remember', { forget: 'I am Kim.', note: 'I am Sam.' }]] }, { text: 'Changed.' },
+    { calls: [['write', { path: 'app/pad.js', content: code }], ['edit', { path: 'app/main.js', old_text: "import { createMenu } from './commands.js'", new_text: "import { createMenu } from './commands.js'\nimport './pad.js'" }], ['use', { steps: [] }]] },
+    { calls: [['use', { steps: [{ do: 'type', on: '#input', text: 'hi there' }, { do: 'click', on: '#pad' }, { do: 'key', text: 'ArrowLeft' }, { do: 'click', on: 'no such thing' }] }]] },
+    { text: 'Tried it.' },
   ]
-  await say('be brief')
-  await agent().getByText('Noted.').waitFor()
-  assert.match(server.mock.requests[0].messages[0].content, /I am Kim\./)
-  await page.getByRole('link', { name: 'szcz' }).click()
-  await agent().getByRole('heading', { name: 'self-modifying coding agent' }).waitFor()
-  assert.equal(await agent().locator('#notes').inputValue(), 'I am Kim.\nLikes short answers.')
-  await say('call me Sam')
-  await agent().getByText('Changed.').waitFor()
-  assert.match(server.mock.requests[2].messages[0].content, /Likes short answers\./, 'another chat knows it too')
-  await page.goto(server.origin + '/szcz/')
-  await agent().locator('#input').waitFor()
-  assert.equal(await agent().locator('#notes').inputValue(), 'Likes short answers.\nI am Sam.')
-  await page.screenshot({ path: `shots/${name}-memory.png` })
+  await say('make a pad')
+  await agent().getByText('Tried it.').waitFor()
+  const said = last(last(server.mock.requests).messages).content
+  assert.match(said, /click #pad: done[^]*ArrowLeft: done[^]*Nothing on the page is "no such thing"[^]*No errors[^]*left!/)
+  assert.equal(await page.locator('iframe.draft').count(), 1)
+  assert.equal(await page.frameLocator('iframe.draft').locator('#input').inputValue(), 'hi there')
+  await page.screenshot({ path: `shots/${name}-draft.png` })
+  const colours = await agent().locator('.step img').evaluateAll(images => Promise.all(images.map(async image => {
+    await image.decode()
+    const pen = Object.assign(document.createElement('canvas'), { width: image.naturalWidth, height: image.naturalHeight }).getContext('2d')
+    pen.drawImage(image, 0, 0)
+    const [r, , b] = pen.getImageData(15, 215, 1, 1).data
+    return r > 150 ? 'red' : b > 150 ? 'blue' : `${r} ${b}`
+  })))
+  assert.deepEqual(colours, ['red', 'blue'], 'it sees what is there')
+  await page.getByRole('button', { name: 'Close draft' }).click()
+  assert.equal(await page.locator('iframe.draft').count(), 0)
 })
 
 test('two tabs with the same chat keep each other\'s messages', async () => {

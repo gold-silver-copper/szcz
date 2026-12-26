@@ -16,7 +16,7 @@ export const TOO_LONG = /context.?(length|window|size)|prompt (is )?too long|too
 export const statedLimit = message => Number(/\blimit:? (\d{4,})/i.exec(message)?.[1]) || undefined
 
 export const measure = text => Math.ceil((text?.length ?? 0) / 4) // tokens, on the high side
-const weigh = entry => measure(entry.text) + (entry.calls ?? []).reduce((sum, { name, args }) => sum + measure(name + args), 0)
+const weigh = entry => measure(entry.text) + (entry.image ? 1200 : 0) + (entry.calls ?? []).reduce((sum, { name, args }) => sum + measure(name + args), 0)
 const lastSummary = transcript => transcript.findLastIndex(entry => entry.role === 'summary')
 
 /** The part of a transcript that the model gets. */

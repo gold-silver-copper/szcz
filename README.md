@@ -4,7 +4,7 @@ A coding agent that lives in a web page and rewrites itself.
 
 Sign in and tell it what to become. It edits its own JavaScript, tests the result out of sight, and swaps itself for the new version while the chat goes on. No build step, no dependencies.
 
-It thinks in the open: you see it wait, think, write and run each step, with coloured code and diffs. Type `/` for commands and `!` to run JavaScript yourself, choose the model and how hard it thinks, and keep typing while it works. When a chat outgrows the model, the older part is summarised for it, the way Pi does, and you still see everything. **Memory** on the start page is a notepad you share with it: it reads the notes before every answer, and adds to them itself. Chats are links, code is coloured by the browser's own Highlight API, and the model answers in HTML.
+It thinks in the open: you see it wait, think, write and run each step, with coloured code and diffs. Type `/` for commands and `!` to run JavaScript yourself, choose the model and how hard it thinks, and keep typing while it works. When a chat outgrows the model, the older part is summarised for it, the way Pi does, and you still see everything. It has eyes and hands: a draft of itself runs beside the chat, and it looks at it, clicks through it and fixes what is wrong before it goes live. Chats are links, code is coloured by the browser's own Highlight API, and the model answers in HTML.
 
 ## Start
 

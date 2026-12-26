@@ -75,7 +75,7 @@ function api(frame) {
       request: accounts.request,
     },
     /** The part of the page address after #, which names the open chat. */
-    route: {
+    route: frame.tree ? { get: () => frame.route ?? '', push(id) { frame.route = id }, href: id => `#${id}`, title() {} } : {
       get: () => decodeURIComponent(location.hash.slice(1)),
       push(id) { if (!probe) history.pushState(null, '', '#' + encodeURIComponent(id)) },
       href: id => `${location.pathname}${location.search}#${encodeURIComponent(id)}`,
@@ -83,6 +83,8 @@ function api(frame) {
     },
     versions: () => { readOnly(); return versionsPanel(panelActions) },
     signIn: () => { readOnly(); return signInPanel(accounts) },
+    /** The edited code, running beside the chat to be tried. `errors` grows as they happen. Without `open`, closes it. */
+    async draft(open = true) { readOnly(); return open ? openDraft() : closeDraft() },
     /** Starts the edited code out of sight. Returns null, or what went wrong. */
     async check() { readOnly(); return check() },
     /** Runs the code that `check` passed, as a new version. Replaces the calling page. */
@@ -117,6 +119,35 @@ function closeFrame(frame) {
   frame.el.remove()
 }
 
+const draftOf = () => [...frames].find(({ tree }) => tree)
+
+function closeDraft() {
+  const draft = draftOf()
+  if (draft) closeFrame(draft)
+  document.getElementById('draft').hidden = true
+}
+
+/** The work tree in a frame that can be seen and used. It stays until files change or it is closed. */
+async function openDraft() {
+  const work = await store.tree('work')
+  let draft = draftOf()
+  if (!draft || store.changes(draft.tree, work).length) {
+    closeDraft()
+    const user = document.activeElement
+    try { localStorage.setItem(TESTING, '1') } catch {}
+    draft = openFrame('probe')
+    draft.tree = work
+    draft.el.title = 'Draft'
+    draft.el.classList.add('draft') // still `waiting`, as it is not the agent
+    document.getElementById('draft').hidden = false
+    if (!await starts(draft, 300) && !draft.errors.length) draft.errors.push(`The page did not call kernel.ready() within ${START_MS / 1000} seconds`)
+    await sleep(400)
+    localStorage.removeItem(TESTING)
+    if (user?.localName === 'iframe') user.contentWindow.focus() // a page that takes the focus as it starts must not interrupt someone typing
+  }
+  return { window: draft.el.contentWindow, errors: draft.errors }
+}
+
 /** The bar takes the colours of the page below it. */
 function tint({ el }) {
   const { body, documentElement } = el.contentDocument
@@ -129,6 +160,7 @@ function tint({ el }) {
 matchMedia('(prefers-color-scheme: dark)').onchange = () => { for (const frame of frames) if (frame.mode === 'live') tint(frame) }
 
 function show(frame) {
+  closeDraft()
   for (const other of [...frames]) if (other !== frame) closeFrame(other)
   frame.el.className = ''
   tint(frame)
@@ -259,6 +291,7 @@ async function start() {
   accounts = await createAccounts(showAccount)
   document.getElementById('account').onclick = () => signInPanel(accounts)
   document.getElementById('history').onclick = () => versionsPanel(panelActions)
+  document.getElementById('draft').onclick = closeDraft
   for (const id of ['account', 'history']) document.getElementById(id).disabled = false // a click before this would be lost
   await accounts.finishOpenRouter().catch(error => toast(error.message))
   showAccount()

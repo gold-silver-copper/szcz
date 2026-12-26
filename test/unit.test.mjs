@@ -85,7 +85,7 @@ test('keys and models are recognised', () => {
   assert.deepEqual(['sk-ant-1', 'sk-or-1', 'sk-proj-1', 'AIza1', 'gsk_1', 'sk-1', 'hm'].map(guessProvider), ['anthropic', 'openrouter', 'openai', 'gemini', 'groq', null, null])
   const levels = ['low', 'high', 'ultra'].map(effort => ({ effort }))
   assert.deepEqual(listModels('chatgpt', { models: [{ slug: 'a', display_name: 'A', visibility: 'list', context_window: 9, supported_reasoning_levels: levels, default_reasoning_level: 'high' }, { slug: 'b', visibility: 'hide' }] }),
-    [{ id: 'a', label: 'A', context: 9, efforts: ['low', 'high'], effort: 'high' }])
+    [{ id: 'a', label: 'A', sees: true, context: 9, efforts: ['low', 'high'], effort: 'high' }])
   const gemini = listModels('gemini', { data: [{ id: 'models/gemini-3-pro' }, { id: 'models/gemini-flash-latest' }, { id: 'models/gemini-3-image' }] })
   assert.deepEqual(gemini.map(({ id, effort }) => [id, effort]), [['gemini-3-pro', 'medium'], ['gemini-flash-latest', 'medium']])
 })
@@ -168,6 +168,23 @@ test('thinking and effort work in every format', async () => {
   assert.deepEqual([router.body.reasoning, router.thinking], [{ effort: 'high' }, 'hm'])
   const claude = await seen({ wire: 'messages' }, events({ type: 'content_block_start', index: 0, content_block: { type: 'thinking', thinking: '' } }, { type: 'content_block_delta', index: 0, delta: { type: 'thinking_delta', thinking: 'hm' } }, { type: 'message_stop' }))
   assert.deepEqual([claude.body.output_config, claude.thinking], [{ effort: 'high' }, 'hm'])
+})
+
+test('pictures reach the model in every format', async () => {
+  const image = 'data:image/jpeg;base64,QUJD'
+  const calls = ['a', 'b'].map(id => ({ id, name: 'use', args: '{}' }))
+  const transcript = [{ role: 'user', text: 'hi' }, { role: 'assistant', text: '', calls }, { role: 'tool', id: 'a', name: 'use', text: 'one', image }, { role: 'tool', id: 'b', name: 'use', text: 'two' }]
+  const sent = async wire => {
+    let body
+    const llm = { status: () => ({ id: 'x', provider: 'x', wire }), request: async given => { body = given; throw new Error('enough') } }
+    try { for await (const _ of stream({ llm, model: 'm', system: 's', tools: [], transcript })); } catch {}
+    return body
+  }
+  assert.deepEqual((await sent('responses')).input.at(-2).output, [{ type: 'input_text', text: 'one' }, { type: 'input_image', image_url: image }])
+  assert.deepEqual((await sent('messages')).messages.at(-1).content[0].content[1], { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: 'QUJD' } })
+  const { messages } = await sent('chat')
+  assert.deepEqual(messages.slice(-3).map(({ role }) => role), ['tool', 'tool', 'user'], 'results stay together')
+  assert.equal(messages.at(-1).content[1].image_url.url, image)
 })
 
 test('interrupted calls get a result', () => {

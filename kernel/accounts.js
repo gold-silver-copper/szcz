@@ -177,12 +177,14 @@ const USABLE = {
   gemini: ({ id }) => /gemini/.test(id) && !/live|audio/.test(id),
   openrouter: ({ supported_parameters }) => supported_parameters?.includes('tools'),
 }
-const ROUTERS = [['openrouter/auto', 'Auto (picks a model, uses credits)'], ['openrouter/free', 'Free models only']].map(([id, label]) => ({ id, label, efforts: [] }))
+const ROUTERS = [['openrouter/auto', 'Auto (picks a model, uses credits)'], ['openrouter/free', 'Free models only']].map(([id, label]) => ({ id, label, efforts: [], sees: false }))
 
 const usable = ({ id, type = 'chat', capabilities, supported_features }) => !CANNOT_CHAT.test(id) && /chat|language|model|base/.test(type ?? 'chat') &&
   capabilities?.function_calling !== false && supported_features?.includes('tools') !== false
 
-function describe(model) {
+const BLIND = ['deepseek', 'groq', 'together', 'custom'] // unless the list says otherwise
+
+function describe(model, provider) {
   const id = model.id.replace('models/', '')
   const { capabilities, effort } = model
   const adaptive = capabilities?.thinking?.types?.adaptive?.supported
@@ -193,6 +195,7 @@ function describe(model) {
   const usual = model.default_reasoning_level ?? effort?.default_level ?? (adaptive ? 'high' : 'medium')
   return {
     id, label: model.display_name ?? model.name ?? id, efforts, effort: efforts.includes(usual) ? usual : efforts[0] ?? null,
+    sees: (model.input_modalities ?? model.architecture?.input_modalities)?.includes('image') ?? capabilities?.vision ?? !BLIND.includes(provider),
     context: model.context_window ?? model.context_length ?? model.max_context_length ?? model.max_input_tokens,
   }
 }
@@ -200,6 +203,6 @@ function describe(model) {
 export function listModels(provider, body) {
   const data = [body.models ?? body.data ?? body].flat().map(model => ({ ...model, id: model.slug ?? model.id })).filter(({ id }) => id)
   if (provider === 'openai') data.sort((a, b) => b.created - a.created)
-  const list = data.filter(model => usable(model) && (USABLE[provider]?.(model) ?? true)).map(describe)
+  const list = data.filter(model => usable(model) && (USABLE[provider]?.(model) ?? true)).map(model => describe(model, provider))
   return provider === 'openrouter' ? [...ROUTERS, ...list.filter(({ id }) => !ROUTERS.some(router => router.id === id))] : list
 }

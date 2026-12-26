@@ -82,7 +82,7 @@ const responses = {
       ...tools.length && { tools: grouped ? [{ type: 'namespace', name: NAMESPACE, description: 'Read, change and run the code of this web page.', tools: functions }] : functions },
       input: transcript.flatMap(entry => {
         if (entry.role === 'user') return { role: 'user', content: entry.text }
-        if (entry.role === 'tool') return { type: 'function_call_output', call_id: entry.id, output: entry.text }
+        if (entry.role === 'tool') return { type: 'function_call_output', call_id: entry.id, output: entry.image ? [{ type: 'input_text', text: entry.text }, { type: 'input_image', image_url: entry.image }] : entry.text }
         return replay(entry, from) ?? [
           ...entry.text ? [{ role: 'assistant', content: entry.text }] : [],
           ...entry.calls.map(({ id, name, args }) => ({ type: 'function_call', call_id: id, name, arguments: args, ...grouped && { namespace: NAMESPACE } })),
@@ -111,6 +111,13 @@ const responses = {
   },
 }
 
+/** Tool results hold only text in this format, so their pictures follow in a message of their own. */
+function shown(transcript, end) {
+  const start = transcript.findLastIndex((entry, i) => i <= end && entry.role !== 'tool') + 1
+  const images = transcript.slice(start, end + 1).filter(({ image }) => image)
+  return images.length ? [{ role: 'user', content: [{ type: 'text', text: 'What it looks like:' }, ...images.map(({ image }) => ({ type: 'image_url', image_url: { url: image } }))] }] : []
+}
+
 const chat = {
   build({ model, effort, system, tools, transcript, from, provider }) {
     return {
@@ -118,9 +125,9 @@ const chat = {
       ...effort && (provider === 'openrouter' ? { reasoning: { effort } } : { reasoning_effort: effort }),
       ...provider !== 'custom' && { stream_options: { include_usage: true } }, // unknown servers may refuse it
       ...tools.length && { tools: tools.map(({ name, description, parameters }) => ({ type: 'function', function: { name, description, parameters } })) },
-      messages: [{ role: 'system', content: system }, ...transcript.flatMap(entry => {
+      messages: [{ role: 'system', content: system }, ...transcript.flatMap((entry, i) => {
         if (entry.role === 'user') return { role: 'user', content: entry.text }
-        if (entry.role === 'tool') return { role: 'tool', tool_call_id: entry.id, content: entry.text }
+        if (entry.role === 'tool') return [{ role: 'tool', tool_call_id: entry.id, content: entry.text }, ...transcript[i + 1]?.role === 'tool' ? [] : shown(transcript, i)]
         return replay(entry, from) ?? {
           role: 'assistant', content: entry.text || null,
           ...provider === 'deepseek' && { reasoning_content: '' }, // it insists on the field
@@ -192,7 +199,7 @@ const messages = {
     }
     for (const entry of transcript) {
       if (entry.role === 'user') add('user', [{ type: 'text', text: entry.text }])
-      else if (entry.role === 'tool') add('user', [{ type: 'tool_result', tool_use_id: entry.id, content: entry.text || '(empty)' }])
+      else if (entry.role === 'tool') add('user', [{ type: 'tool_result', tool_use_id: entry.id, content: entry.image ? [{ type: 'text', text: entry.text }, { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: entry.image.split(',')[1] } }] : entry.text || '(empty)' }])
       else add('assistant', replay(entry, from) ?? [
         ...entry.text ? [{ type: 'text', text: entry.text }] : [],
         ...entry.calls.map(({ id, name, args }) => ({ type: 'tool_use', id, name, input: parseArgs(args) })),

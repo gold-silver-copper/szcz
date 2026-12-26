@@ -4,7 +4,7 @@ import { compact, contextSize } from './compact.js'
 import { startEffects } from './effects.js'
 import { highlight, languageOf } from './highlight.js'
 import { systemPrompt } from './prompt.js'
-import { memory, tools } from './tools.js'
+import { tools } from './tools.js'
 import { createView, element } from './view.js'
 
 const kernel = parent.szcz.connect(window)
@@ -84,7 +84,6 @@ function follow(change) {
 async function draw() {
   view.clear()
   chat.transcript.forEach(view.entry) // at once: an entry that comes in between would be drawn twice
-  if (document.activeElement !== $('notes')) $('notes').value = await memory(kernel)
   const index = await chats()
   $('chats').replaceChildren(...index.map(({ id, title, time }) => element('li', {},
     element('a', { href: kernel.route.href(id), target: '_top', textContent: title }),
@@ -133,7 +132,7 @@ async function work(state, detail, task) {
     const { selected, effort } = await kernel.llm.models()
     if (!selected) throw new Error('This account has no usable models.')
     const { signal } = controller
-    await navigator.locks.request(lockOf(mine), { signal }, () => task(mine, { chat: mine, llm: kernel.llm, model: selected.id, effort, window: selected.context, signal }))
+    await navigator.locks.request(lockOf(mine), { signal }, () => task(mine, { chat: mine, llm: kernel.llm, model: selected.id, sees: selected.sees, effort, window: selected.context, signal }))
   } catch (error) {
     if (!controller.signal.aborted && chat === mine) showError(error)
   } finally {
@@ -175,7 +174,7 @@ async function runMine(source) {
 const go = () => work('waiting', '', async (mine, options) => {
   const here = work => (...args) => { if (chat === mine) work(...args) }
   await run({
-    ...options, tools, system: systemPrompt(await kernel.fs.list(), await memory(kernel)),
+    ...options, tools, system: systemPrompt(await kernel.fs.list()),
     context: { kernel, show },
     save: () => save(mine),
     on: {
@@ -266,7 +265,6 @@ input.onkeydown = event => {
     event.preventDefault()
   }
 }
-$('notes').oninput = () => kernel.kv.set('memory', $('notes').value)
 $('card').onclick = event => { if (event.target === $('card') || event.target === $('tools')) input.focus() }
 $('stop').onclick = stop
 addEventListener('keydown', event => { if (event.key === 'Escape' && !event.isComposing && !event.defaultPrevented) stop() })
