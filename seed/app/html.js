@@ -12,6 +12,7 @@ const ATTRIBUTES = new Set(('alt border colspan rowspan scope span start reverse
 function allowed(tag, name, value) {
   if (tag === 'a' && name === 'href') return /^(https?:|mailto:)/i.test(value)
   if (tag === 'img' && name === 'src') return /^data:image\//i.test(value)
+  if (tag === 'code' && name === 'class') return /^language-\w+$/.test(value)
   return ATTRIBUTES.has(name) && !/url\s*\(/i.test(value)
 }
 

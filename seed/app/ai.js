@@ -40,14 +40,14 @@ export class ModelError extends Error {
 
 const failure = (error, fallback) => new ModelError(error?.message ?? fallback, error?.code ?? error?.type)
 
-/** Yields `{ delta }` for text, then `{ message }` once, when the reply is complete. */
-export async function* stream({ llm, model, system, tools, transcript, signal }) {
+/** Yields `{ thinking }`, `{ text }` and `{ code }` (a piece of a tool call) as they come, then `{ message }` once, when the reply is complete. */
+export async function* stream({ llm, model, effort, system, tools, transcript, signal }) {
   const { wire, provider, id } = llm.status()
   const from = `${id}:${model}`
   const { build, read } = WIRES[wire]
-  const response = await send(llm, build({ model, system, tools, transcript, from, provider }), signal)
+  const response = await send(llm, build({ model, effort, system, tools, transcript, from, provider }), signal)
   const message = { role: 'assistant', text: '', calls: [], raw: { from, items: [] } }
-  for await (const delta of read(sse(response.body), message)) { message.text += delta; yield { delta } }
+  for await (const part of read(sse(response.body), message)) { message.text += part.text ?? ''; yield part }
   yield { message }
 }
 
@@ -72,12 +72,14 @@ const tokens = (all, output, cached) => ({ input: (all ?? 0) - (cached ?? 0), ou
 const cutOff = () => new ModelError('The reply was cut off before it finished. Ask for it in smaller steps.', 'cut_off')
 
 const responses = {
-  build({ model, system, tools, transcript, from, provider }) {
+  build({ model, effort, system, tools, transcript, from, provider }) {
     const functions = tools.map(({ name, description, parameters }) => ({ type: 'function', name, description, parameters, strict: false }))
     // ChatGPT plan requests must group their functions in a namespace.
     const grouped = provider === 'chatgpt'
     return {
       model, instructions: system, store: false, stream: true,
+      // With a plain key, summaries need a verified organisation.
+      ...effort && { reasoning: { effort, ...grouped && { summary: 'auto' } } },
       tools: grouped ? [{ type: 'namespace', name: NAMESPACE, description: 'Read, change and run the code of this web page.', tools: functions }] : functions,
       input: transcript.flatMap(entry => {
         if (entry.role === 'user') return { role: 'user', content: entry.text }
@@ -91,7 +93,10 @@ const responses = {
   },
   async* read(events, message) {
     for await (const event of events) {
-      if (event.type === 'response.output_text.delta' || event.type === 'response.refusal.delta') yield event.delta
+      if (event.type === 'response.output_text.delta' || event.type === 'response.refusal.delta') yield { text: event.delta }
+      else if (event.type === 'response.reasoning_summary_text.delta') yield { thinking: event.delta }
+      else if (event.type === 'response.reasoning_summary_part.added' && event.summary_index) yield { thinking: '\n\n' }
+      else if (event.type === 'response.function_call_arguments.delta') yield { code: event.delta }
       else if (event.type === 'response.output_item.done') {
         message.raw.items.push(event.item)
         if (event.item.type === 'function_call') message.calls.push({ id: event.item.call_id, name: event.item.name, args: event.item.arguments })
@@ -109,9 +114,10 @@ const responses = {
 }
 
 const chat = {
-  build({ model, system, tools, transcript, from, provider }) {
+  build({ model, effort, system, tools, transcript, from, provider }) {
     return {
       model, stream: true,
+      ...effort && (provider === 'openrouter' ? { reasoning: { effort } } : { reasoning_effort: effort }),
       ...provider !== 'custom' && { stream_options: { include_usage: true } }, // unknown servers may refuse it
       tools: tools.map(({ name, description, parameters }) => ({ type: 'function', function: { name, description, parameters } })),
       messages: [{ role: 'system', content: system }, ...transcript.flatMap(entry => {
@@ -135,7 +141,9 @@ const chat = {
       const choice = event.choices?.[0]
       if (!choice) continue
       const delta = choice.delta ?? {}
-      if (delta.content) { text += delta.content; yield delta.content }
+      if (delta.content) { text += delta.content; yield { text: delta.content } }
+      const thinking = delta.reasoning ?? delta.reasoning_content
+      if (thinking) yield { thinking }
       for (const part of delta.reasoning_details ?? []) mergeReasoning(reasoning, part)
       for (const part of delta.tool_calls ?? []) {
         // Some servers give parallel calls the same index, or none at all.
@@ -148,6 +156,7 @@ const chat = {
         if (id) call.wire.id = id
         if (fn?.name && !call.wire.function.name) call.wire.function.name = fn.name
         call.wire.function.arguments += fn?.arguments ?? ''
+        yield { code: fn?.arguments ?? '' }
         Object.assign(call.wire, extra) // Gemini puts its thought signature here
       }
       finish = choice.finish_reason ?? finish
@@ -169,7 +178,7 @@ function mergeReasoning(all, part) {
 }
 
 const messages = {
-  build({ model, system, tools, transcript, from }) {
+  build({ model, effort, system, tools, transcript, from }) {
     const turns = []
     const add = (role, content) => {
       if (!content.length) return
@@ -187,7 +196,8 @@ const messages = {
     const last = turns.at(-1)?.content
     if (last) last[last.length - 1] = { ...last.at(-1), cache_control: { type: 'ephemeral' } }
     return {
-      model, max_tokens: 16000, stream: true,
+      model, max_tokens: effort ? 32000 : 16000, stream: true,
+      ...effort && { thinking: { type: 'adaptive', display: 'summarized' }, output_config: { effort } },
       system: [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }],
       tools: tools.map(({ name, description, parameters }) => ({ name, description, input_schema: parameters })),
       messages: turns,
@@ -208,10 +218,10 @@ const messages = {
       if (event.type === 'content_block_delta') {
         const { delta } = event
         const block = blocks[event.index]
-        if (delta.type === 'text_delta') { block.text += delta.text; yield delta.text }
-        if (delta.type === 'thinking_delta') block.thinking += delta.thinking
+        if (delta.type === 'text_delta') { block.text += delta.text; yield { text: delta.text } }
+        if (delta.type === 'thinking_delta') { block.thinking += delta.thinking; yield { thinking: delta.thinking } }
         if (delta.type === 'signature_delta') block.signature = (block.signature ?? '') + delta.signature
-        if (delta.type === 'input_json_delta') block.input += delta.partial_json
+        if (delta.type === 'input_json_delta') { block.input += delta.partial_json; yield { code: delta.partial_json } }
       }
       if (event.type === 'message_delta') stop = event.delta.stop_reason ?? stop
       if (event.type === 'message_stop') { ended = true; break }

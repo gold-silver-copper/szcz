@@ -12,7 +12,7 @@ export function repair(transcript) {
  * and is saved as it grows. A tool may return `{ text, after }`: `after` replaces
  * this page, so everything is saved first and the next page resumes the chat.
  */
-export async function run({ chat, llm, model, system, tools, context, signal, save, on, maxTurns = 60 }) {
+export async function run({ chat, llm, model, effort, system, tools, context, signal, save, on, maxTurns = 60 }) {
   chat.resume = false
   chat.transcript = repair(chat.transcript)
   await save() // first, so that a crash here cannot resume again and again
@@ -22,15 +22,25 @@ export async function run({ chat, llm, model, system, tools, context, signal, sa
     while (chat.queue.length) await add({ role: 'user', text: chat.queue.shift() })
     let message
     let partial = ''
+    let thought = ''
+    let written = 0
+    let [began, thoughtFor] = [performance.now(), 0]
+    on.state?.('waiting')
     try {
-      for await (const part of stream({ llm, model, system, tools, transcript: chat.transcript, signal })) {
+      for await (const part of stream({ llm, model, effort, system, tools, transcript: chat.transcript, signal })) {
         if (part.message) message = part.message
-        else { partial += part.delta; on.delta?.(part.delta) }
+        else if (part.thinking) { thought += part.thinking; on.state?.('thinking'); on.thinking?.(part.thinking) }
+        else {
+          thoughtFor ||= performance.now() - began
+          if (part.text) { partial += part.text; on.state?.('writing'); on.writing?.(part.text) }
+          else if (part.code != null) { written += part.code.length; on.state?.('coding', written > 200 ? `(${written.toLocaleString()} characters)` : '') }
+        }
       }
     } catch (error) {
       if (partial) await add({ role: 'assistant', text: partial, calls: [] })
       throw error
     }
+    if (thought.trim()) message.thought = { text: thought.trim(), ms: Math.round(thoughtFor || performance.now() - began) }
     await add(message)
     if (!message.calls.length) {
       if (chat.queue.length) continue
@@ -43,6 +53,8 @@ export async function run({ chat, llm, model, system, tools, context, signal, sa
       if (after) entry.text = 'Skipped: the page is being replaced by the new version. Call this again.'
       else {
         signal?.throwIfAborted()
+        on.running?.(call.id)
+        on.state?.('working', call.name)
         const started = performance.now()
         const result = await runTool(tools, call, { ...context, signal })
         entry.text = result.text

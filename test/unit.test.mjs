@@ -81,7 +81,9 @@ test('refresh rotates the token, and tells dead sessions from outages', async ()
 
 test('keys and models are recognised', () => {
   assert.deepEqual(['sk-ant-1', 'sk-or-1', 'sk-proj-1', 'AIza1', 'hm'].map(guessProvider), ['anthropic', 'openrouter', 'openai', 'gemini', null])
-  assert.deepEqual(listModels('chatgpt', { models: [{ slug: 'a', display_name: 'A', visibility: 'list' }, { slug: 'b', visibility: 'hide' }] }), [{ id: 'a', label: 'A' }])
+  const levels = ['low', 'high', 'ultra'].map(effort => ({ effort }))
+  assert.deepEqual(listModels('chatgpt', { models: [{ slug: 'a', display_name: 'A', visibility: 'list', context_window: 9, supported_reasoning_levels: levels, default_reasoning_level: 'high' }, { slug: 'b', visibility: 'hide' }] }),
+    [{ id: 'a', label: 'A', context: 9, efforts: ['low', 'high'], effort: 'high' }])
   const gemini = listModels('gemini', { data: [{ id: 'models/gemini-3-pro' }, { id: 'models/gemini-flash-latest' }, { id: 'models/gemini-3-image' }] })
   assert.equal(gemini.length, 2)
   assert.equal(pickModel('gemini', gemini), 'gemini-flash-latest')
@@ -149,6 +151,22 @@ test('a reply that stops early is an error, not a short answer', async () => {
   await assert.rejects(ask({ wire: 'chat' }, events({ choices: [{ delta: { content: 'a' } }] })), /cut off/)
   await assert.rejects(ask({ wire: 'messages' }, events({ type: 'message_delta', delta: { stop_reason: 'end_turn' } })), /cut off/)
   await assert.rejects(ask({ wire: 'responses' }, events({ type: 'response.failed', response: { error: { code: 'subscription_sharing_usage_limit_exceeded', message: 'limit' } } })), { code: 'subscription_sharing_usage_limit_exceeded' })
+})
+
+test('thinking and effort work in every format', async () => {
+  const seen = async (status, response) => {
+    let body
+    const llm = { status: () => ({ id: 'x', ...status }), request: async sent => { body = sent; return response } }
+    const parts = []
+    for await (const part of stream({ llm, model: 'm', effort: 'high', system: 's', tools: [], transcript: [{ role: 'user', text: 'hi' }] })) if (part.thinking) parts.push(part.thinking)
+    return { body, thinking: parts.join('') }
+  }
+  const plan = await seen({ wire: 'responses', provider: 'chatgpt' }, events({ type: 'response.reasoning_summary_text.delta', delta: 'hm' }, { type: 'response.completed' }))
+  assert.deepEqual([plan.body.reasoning, plan.thinking], [{ effort: 'high', summary: 'auto' }, 'hm'])
+  const router = await seen({ wire: 'chat', provider: 'openrouter' }, events({ choices: [{ delta: { reasoning: 'hm' }, finish_reason: 'stop' }] }))
+  assert.deepEqual([router.body.reasoning, router.thinking], [{ effort: 'high' }, 'hm'])
+  const claude = await seen({ wire: 'messages' }, events({ type: 'content_block_start', index: 0, content_block: { type: 'thinking', thinking: '' } }, { type: 'content_block_delta', index: 0, delta: { type: 'thinking_delta', thinking: 'hm' } }, { type: 'message_stop' }))
+  assert.deepEqual([claude.body.output_config, claude.thinking], [{ effort: 'high' }, 'hm'])
 })
 
 test('interrupted calls get a result', () => {

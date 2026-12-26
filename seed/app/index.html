@@ -8,33 +8,37 @@
   <script type="module" src="main.js"></script>
 </head>
 <body>
-  <header id="intro">
-    <h1>This page can rewrite itself</h1>
-    <p>Ask for a change and it edits its own code. Every version is kept, so you can always go back.</p>
-  </header>
+  <h1 id="intro">This page can rewrite itself</h1>
 
   <main id="log"></main>
 
   <form id="composer">
-    <div>
-      <select id="models" aria-label="Model" hidden></select>
-      <button id="stop" type="button" hidden>Working… stop</button>
-    </div>
-    <p>
+    <p id="status" role="status" hidden><i></i> <span id="doing"></span> <small id="clock"></small></p>
+    <ul id="menu" role="listbox" aria-label="Commands" hidden></ul>
+    <div id="card">
       <textarea id="input" rows="1" aria-label="Message" placeholder="What should it become?" required></textarea>
-      <button id="send">Send</button>
-    </p>
+      <div id="tools">
+        <select id="models" aria-label="Model" hidden></select>
+        <select id="efforts" aria-label="Effort" title="How hard it thinks" hidden></select>
+        <meter id="context" min="0" max="1" high=".8" optimum="0" hidden></meter>
+        <small>/ for commands</small>
+        <button id="stop" type="button" aria-label="Stop" title="Stop (Escape)" hidden>■</button>
+        <button id="send" aria-label="Send" title="Send (Enter)">↑</button>
+      </div>
+    </div>
   </form>
 
   <nav id="home">
-    <section>
-      <h2>Try</h2>
-      <ul id="ideas"></ul>
-    </section>
+    <ul id="ideas"></ul>
     <section id="earlier">
       <h2>Earlier</h2>
       <ul id="chats"></ul>
     </section>
   </nav>
+
+  <dialog id="files" closedby="any">
+    <form method="dialog"><select id="file" aria-label="File"></select> <button>Close</button></form>
+    <pre id="source"></pre>
+  </dialog>
 </body>
 </html>
