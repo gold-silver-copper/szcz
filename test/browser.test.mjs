@@ -56,6 +56,7 @@ test('the agent rewrites itself and carries on in the new version', async () => 
   await say('go dark')
   await agent().getByText('I am dark now.').waitFor()
   assert.equal(await agent().locator('body').evaluate(body => getComputedStyle(body).backgroundColor), 'rgb(1, 2, 3)')
+  assert.equal(await page.locator('nav').evaluate(bar => getComputedStyle(bar).backgroundColor), 'rgb(1, 2, 3)', 'the bar follows the page')
   assert.match(last(last(server.mock.requests).messages).content, /went live/)
   assert.equal(await agent().getByRole('heading', { name: 'go dark' }).count(), 1)
 
@@ -140,6 +141,18 @@ test('another text box before the message box does no harm', async () => {
   await page.keyboard.press('Enter')
   await agent().getByText('Still listening.').waitFor()
   assert.equal(await agent().locator('#pad').inputValue(), '')
+})
+
+test('a message form with more required fields passes honestly', async () => {
+  await open()
+  await connect()
+  server.mock.script = [
+    { calls: [['edit', { path: 'app/index.html', old_text: '<div id="card">', new_text: '<select id="kind" required><option value="">Kind</option><option>Question</option></select><input id="subject" required>\n    <div id="card">' }], ['apply', { note: 'A proper form' }]] },
+    { text: 'Fill it in.' },
+  ]
+  await say('more fields')
+  await agent().getByText('Fill it in.').waitFor()
+  assert.match(last(last(server.mock.requests).messages).content, /went live/)
 })
 
 test('a test start that never finished is reported', async () => {

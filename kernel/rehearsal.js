@@ -52,9 +52,15 @@ export async function rehearse({ el, play }, ms) {
     return !box.disabled && width > 20 && height > 5
   })
   if (!boxes.length) return 'There is no visible text box left, so nobody could talk to you any more'
+  const fill = box => {
+    if (box.localName === 'select') box.value = [...box.options].find(({ value, disabled }) => value && !disabled)?.value ?? box.value
+    else if (/^(radio|checkbox)$/.test(box.type)) box.checked = true
+    else box['value' in box ? 'value' : 'textContent'] = 'Hello'
+    for (const name of ['input', 'change']) box.dispatchEvent(new Event(name, { bubbles: true }))
+  }
   const enter = box => {
-    box['value' in box ? 'value' : 'textContent'] = 'Hello'
-    box.dispatchEvent(new Event('input', { bubbles: true }))
+    for (const other of box.form?.elements ?? []) if (other !== box && other.required && !other.validity.valid) fill(other)
+    fill(box)
     box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, bubbles: true, cancelable: true }))
   }
   // Not every box is for messages. If Enter does nothing in any of them, one may want its button.

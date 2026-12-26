@@ -12,7 +12,9 @@ const link = (href, textContent) => h('a', { href, textContent, target: '_blank'
 const button = (textContent, onclick, props) => h('button', { type: 'button', textContent, onclick, ...props })
 
 export function focusAgent() {
-  const page = document.querySelector('#stage iframe:not(.waiting)')?.contentDocument
+  const frame = document.querySelector('#stage iframe:not(.waiting)')
+  const page = frame?.contentDocument
+  frame?.contentWindow.focus() // so that keys reach a page that shows no text box
   const box = page?.querySelector('[autofocus]') ?? page?.querySelector('textarea, input:not([type=hidden]), [contenteditable]')
   box?.focus({ preventScroll: true })
 }
