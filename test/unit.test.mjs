@@ -194,10 +194,24 @@ test('errors of every provider are readable', async () => {
 
 test('models that cannot chat are left out, whatever the list looks like', () => {
   const ids = (provider, body) => listModels(provider, body).map(({ id, context }) => [id, context])
-  assert.deepEqual(ids('groq', { data: [{ id: 'whisper-1' }, { id: 'qwen', context_window: 9 }] }), [['qwen', 9]])
+  assert.deepEqual(ids('groq', { data: [{ id: 'whisper-1' }, { id: 'allam', supported_features: ['json_mode'] }, { id: 'qwen', context_window: 9, supported_features: ['tools'] }] }), [['qwen', 9]])
   assert.deepEqual(ids('mistral', { data: [{ id: 'mistral-embed', capabilities: { function_calling: false } }, { id: 'large', max_context_length: 9, capabilities: { function_calling: true } }] }), [['large', 9]])
   assert.deepEqual(ids('together', [{ id: 'flux', type: 'image' }, { id: 'llama', type: 'chat', context_length: 9 }]), [['llama', 9]])
   assert.deepEqual(ids('xai', { data: [{ id: 'grok-9', object: 'model' }, { id: 'grok-imagine-image' }] }), [['grok-9', undefined]])
+})
+
+test('effort levels are read from every list that has them', () => {
+  const first = (provider, model) => { const [{ efforts, effort }] = listModels(provider, { data: [{ id: 'm', ...model }] }); return [efforts, effort] }
+  assert.deepEqual(first('deepseek', { effort: { supported_levels: ['low', 'high', 'max'], default_level: 'high' } }), [['low', 'high', 'max'], 'high'])
+  assert.deepEqual(first('mistral', { reasoning_efforts: ['none', 'high'] }), [['high'], 'high'])
+  assert.deepEqual(first('groq', { id: 'openai/gpt-oss-20b' }), [['low', 'medium', 'high'], 'medium'])
+  assert.deepEqual(first('groq', {}), [[], null])
+  assert.deepEqual(first('anthropic', { capabilities: { effort: { low: { supported: true }, high: { supported: true } }, thinking: { types: { adaptive: { supported: true } } } } }), [['low', 'high'], 'high'])
+})
+
+test('Mistral thinks in parts', async () => {
+  const { message } = await ask({ wire: 'chat' }, events({ choices: [{ delta: { content: [{ type: 'thinking', thinking: [{ type: 'text', text: 'hm' }] }] } }] }, { choices: [{ delta: { content: 'oui' }, finish_reason: 'stop' }] }))
+  assert.equal(message.text, 'oui')
 })
 
 test('DeepSeek gets its thinking back', async () => {

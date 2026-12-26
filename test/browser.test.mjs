@@ -44,7 +44,7 @@ async function connect() {
   await page.getByRole('button', { name: 'Sign in' }).click()
   await page.getByText('Ollama, llama.cpp or another endpoint').click()
   await page.locator('#base').fill(`${server.origin}/mock/v1`)
-  await page.getByRole('button', { name: 'Connect' }).click()
+  await page.getByRole('button', { name: 'Connect', exact: true }).click()
   await page.locator('dialog').waitFor({ state: 'detached' })
 }
 

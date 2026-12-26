@@ -145,7 +145,12 @@ const chat = {
       const choice = event.choices?.[0]
       if (!choice) continue
       const delta = choice.delta ?? {}
-      if (delta.content) { text += delta.content; yield { text: delta.content } }
+      // Mistral sends thinking as a list of parts in place of the text.
+      const parts = Array.isArray(delta.content) ? delta.content : [{ text: delta.content }]
+      for (const part of parts) {
+        if (part.thinking) yield { thinking: [part.thinking].flat().map(piece => piece.text ?? piece).join('') }
+        else if (part.text) { text += part.text; yield { text: part.text } }
+      }
       const thinking = delta.reasoning ?? delta.reasoning_content
       thoughts += delta.reasoning_content ?? ''
       if (thinking) yield { thinking }

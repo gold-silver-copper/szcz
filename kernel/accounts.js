@@ -190,7 +190,7 @@ export function listModels(provider, body) {
   const data = [body.data ?? body].flat().filter(model => model?.id)
   const plain = (list, more = () => ({})) => list.map(model => ({ id: model.id, label: model.display_name ?? model.name ?? model.id, ...more(model) }))
   if (provider === 'openai') {
-    return plain(data.filter(({ id }) => /^(gpt-|o\d)/.test(id) && !/audio|realtime|image|transcribe|tts|search|instruct|live/.test(id)).sort((a, b) => b.created - a.created), ({ id }) => /^(o\d|gpt-([5-9]|\d\d))/.test(id) ? USUAL : {})
+    return plain(data.filter(({ id }) => /^(gpt-|o\d)/.test(id) && !/audio|realtime|image|transcribe|tts|search|instruct|live|healthcare/.test(id)).sort((a, b) => b.created - a.created), ({ id }) => /^(o\d|gpt-([5-9]|\d\d))/.test(id) ? USUAL : {})
   }
   if (provider === 'gemini') {
     return data.map(({ id }) => id.replace('models/', '')).filter(id => id.startsWith('gemini') && !/image|tts|embedding|live|audio/.test(id)).map(id => ({ id, label: id, ...USUAL }))
@@ -210,8 +210,13 @@ export function listModels(provider, body) {
     })
   }
   // The rest name the same things differently, and mix in models that cannot chat.
-  return plain(data.filter(({ id, type, capabilities }) => !/whisper|tts|guard|embed|image|imagine|video|moderation|ocr|transcri|rerank|orpheus/i.test(id) && (type ?? 'chat').match(/chat|language|model|base/) && capabilities?.function_calling !== false),
-    model => ({ context: model.context_length ?? model.context_window ?? model.max_context_length }))
+  return plain(data.filter(({ id, type, capabilities, supported_features }) => !/whisper|tts|guard|embed|image|imagine|video|moderation|ocr|transcri|rerank|orpheus/i.test(id) && (type ?? 'chat').match(/chat|language|model|base/) && capabilities?.function_calling !== false && supported_features?.includes('tools') !== false),
+    model => {
+      const levels = model.effort?.supported_levels ?? model.reasoning_efforts ?? (/gpt-oss/.test(model.id) ? USUAL.efforts : [])
+      const efforts = LEVELS.filter(level => levels.includes(level))
+      const usual = model.effort?.default_level ?? 'medium'
+      return { context: model.context_length ?? model.context_window ?? model.max_context_length, efforts, effort: efforts.includes(usual) ? usual : efforts[0] ?? null }
+    })
 }
 
 export function pickModel(provider, list) {
