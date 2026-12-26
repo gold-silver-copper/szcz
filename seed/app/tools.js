@@ -17,6 +17,20 @@ export const tools = [
     run: async ({ path }, { kernel }) => clip(await textOf(kernel, path)),
   },
   {
+    name: 'search',
+    description: 'Find a regular expression in all text files of the work tree. Returns path:line: text.',
+    parameters: object({ query: string('JavaScript regular expression, for example drawSelf|--grey') }),
+    async run({ query }, { kernel }) {
+      const pattern = new RegExp(query)
+      const found = []
+      for (const path of await kernel.fs.list()) {
+        const content = await kernel.fs.read(path)
+        if (typeof content === 'string') content.split('\n').forEach((line, i) => { if (pattern.test(line)) found.push(`${path}:${i + 1}: ${line.trim().slice(0, 200)}`) })
+      }
+      return clip(found.join('\n')) || 'No matches.'
+    },
+  },
+  {
     name: 'write',
     description: 'Create a file in the work tree, or replace all of it. Nothing runs until apply.',
     parameters: object({ path: string('For example app/panels/synth.js'), content: string('The whole file') }),

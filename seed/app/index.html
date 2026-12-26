@@ -8,29 +8,37 @@
   <script type="module" src="main.js"></script>
 </head>
 <body>
-  <header id="intro">
-    <h1>This page can rewrite itself</h1>
-    <p>It is a coding agent made of plain HTML, CSS and JavaScript. Ask for a change and it edits its own files. It starts out this simple so that you can turn it into anything.</p>
-  </header>
+  <h1 id="intro">This page can rewrite itself</h1>
 
   <main id="log"></main>
 
   <form id="composer">
-    <p><progress id="working" aria-label="Working" hidden></progress></p>
-    <p><textarea id="input" rows="3" aria-label="Message" required></textarea></p>
-    <p>
-      <button id="send">Send</button>
-      <button id="stop" type="button" hidden>Stop</button>
-      <label id="model" hidden>Model: <select id="models"></select></label>
-      <small id="usage"></small>
-    </p>
+    <p id="status" role="status" hidden><i></i> <span id="doing"></span> <small id="clock"></small></p>
+    <ul id="menu" role="listbox" aria-label="Commands" hidden></ul>
+    <div id="card">
+      <textarea id="input" rows="1" aria-label="Message" placeholder="What should it become?" required></textarea>
+      <div id="tools">
+        <select id="models" aria-label="Model" hidden></select>
+        <select id="efforts" aria-label="Effort" title="How hard it thinks" hidden></select>
+        <meter id="context" min="0" max="1" high=".8" optimum="0" hidden></meter>
+        <small>/ for commands</small>
+        <button id="stop" type="button" aria-label="Stop" title="Stop (Escape)" hidden>■</button>
+        <button id="send" aria-label="Send" title="Send (Enter)">↑</button>
+      </div>
+    </div>
   </form>
 
-  <section id="home">
-    <h2>Try</h2>
+  <nav id="home">
     <ul id="ideas"></ul>
-    <h2>Chats</h2>
-    <ul id="chats"></ul>
-  </section>
+    <section id="earlier">
+      <h2>Earlier</h2>
+      <ul id="chats"></ul>
+    </section>
+  </nav>
+
+  <dialog id="files" closedby="any">
+    <form method="dialog"><select id="file" aria-label="File"></select> <button>Close</button></form>
+    <pre id="source"></pre>
+  </dialog>
 </body>
 </html>

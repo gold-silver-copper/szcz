@@ -86,11 +86,15 @@ export async function createAccounts(onChange) {
     let list
     try { list = await pending } catch (error) { if (modelCache === pending) modelCache = null; throw error }
     const saved = read('models', {})[name]
-    return { models: list, selected: list.some(model => model.id === saved) ? saved : pickModel(name, list) }
+    const selected = list.some(model => model.id === saved) ? saved : pickModel(name, list)
+    const { efforts = [], effort = null } = list.find(model => model.id === selected) ?? {}
+    const wanted = read('efforts', {})[name]
+    return { models: list, selected, effort: efforts.includes(wanted) ? wanted : effort }
   }
 
   return {
     status, models,
+    selectEffort(level) { write('efforts', { ...read('efforts', {}), [provider()]: level }) },
     selectModel(id) { write('models', { ...read('models', {}), [provider()]: id }) },
     /** Sends a model request with the credentials added. The agent never needs to see them. */
     request: (body, signal) => call(ENDPOINT[status().wire], { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json' }, signal }),
@@ -156,23 +160,36 @@ export async function createAccounts(onChange) {
   }
 }
 
+// The catalogue also names modes such as "ultra", which the API refuses.
+const LEVELS = ['low', 'medium', 'high', 'xhigh', 'max']
+const USUAL = { efforts: ['low', 'medium', 'high'], effort: 'medium' }
+
 export function listModels(provider, body) {
-  if (provider === 'chatgpt') return (body.models ?? []).filter(model => model.visibility === 'list').map(model => ({ id: model.slug, label: model.display_name }))
+  if (provider === 'chatgpt') return (body.models ?? []).filter(model => model.visibility === 'list').map(model => {
+    const efforts = LEVELS.filter(level => model.supported_reasoning_levels?.some(({ effort }) => effort === level))
+    return { id: model.slug, label: model.display_name, context: model.context_window, efforts, effort: efforts.includes(model.default_reasoning_level) ? model.default_reasoning_level : efforts[0] }
+  })
   const data = body.data ?? []
-  const plain = list => list.map(model => ({ id: model.id, label: model.display_name ?? model.name ?? model.id }))
+  const plain = (list, more = () => ({})) => list.map(model => ({ id: model.id, label: model.display_name ?? model.name ?? model.id, ...more(model) }))
   if (provider === 'openai') {
-    return plain(data.filter(({ id }) => /^(gpt-|o\d)/.test(id) && !/audio|realtime|image|transcribe|tts|search|instruct|live/.test(id)).sort((a, b) => b.created - a.created))
+    return plain(data.filter(({ id }) => /^(gpt-|o\d)/.test(id) && !/audio|realtime|image|transcribe|tts|search|instruct|live/.test(id)).sort((a, b) => b.created - a.created), ({ id }) => /^(o\d|gpt-([5-9]|\d\d))/.test(id) ? USUAL : {})
   }
   if (provider === 'gemini') {
-    return data.map(({ id }) => id.replace('models/', '')).filter(id => id.startsWith('gemini') && !/image|tts|embedding|live|audio/.test(id)).map(id => ({ id, label: id }))
+    return data.map(({ id }) => id.replace('models/', '')).filter(id => id.startsWith('gemini') && !/image|tts|embedding|live|audio/.test(id)).map(id => ({ id, label: id, ...USUAL }))
   }
   if (provider === 'openrouter') {
     const routers = ['openrouter/auto', 'openrouter/free']
     return [
       { id: routers[0], label: 'Auto (picks a model, uses credits)' },
       { id: routers[1], label: 'Free models only' },
-      ...plain(data.filter(model => !routers.includes(model.id) && model.supported_parameters?.includes('tools'))),
+      ...plain(data.filter(model => !routers.includes(model.id) && model.supported_parameters?.includes('tools')), model => ({ context: model.context_length, ...model.supported_parameters.includes('reasoning') && USUAL })),
     ]
+  }
+  if (provider === 'anthropic') {
+    return plain(data, ({ max_input_tokens: context, capabilities }) => {
+      const efforts = capabilities?.thinking?.types?.adaptive?.supported ? LEVELS.filter(level => capabilities.effort?.[level]?.supported) : []
+      return { context, efforts, effort: efforts.includes('high') ? 'high' : efforts[0] }
+    })
   }
   return plain(data)
 }

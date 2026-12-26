@@ -69,6 +69,7 @@ function api(frame) {
     llm: {
       status: accounts.status,
       models: accounts.models,
+      selectEffort: level => { readOnly(); accounts.selectEffort(level) },
       selectModel: id => { readOnly(); accounts.selectModel(id) },
       request: async (body, signal) => { readOnly(); return accounts.request(body, signal) },
       onChange: listener => frame.listeners.add(listener),
@@ -81,6 +82,7 @@ function api(frame) {
       title(text) { if (!probe) document.title = text ? `${text} - szcz` : 'szcz' },
       onChange: listener => frame.routes.add(listener),
     },
+    versions: () => { readOnly(); return versionsPanel(panelActions) },
     signIn: () => { readOnly(); return signInPanel(accounts) },
     /** Starts the edited code out of sight. Returns null, or what went wrong. */
     async check() { readOnly(); return check() },
@@ -119,7 +121,7 @@ function show(frame) {
   frame.el.className = ''
   statusLine.hidden = true
   // A frame cannot take the focus while it is hidden, so what the agent asked for at start was lost.
-  if (!document.querySelector('dialog')) frame.el.contentDocument.querySelector('textarea, input:not([type=hidden]), [contenteditable]')?.focus()
+  if (!document.querySelector('dialog')) frame.el.contentDocument.querySelector('textarea, input:not([type=hidden]), [contenteditable]')?.focus({ preventScroll: true })
 }
 
 const seconds = ms => `${ms / 1000} seconds`

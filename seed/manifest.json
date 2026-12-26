@@ -1,1 +1,1 @@
-["app/index.html", "app/style.css", "app/main.js", "app/agent.js", "app/ai.js", "app/tools.js", "app/prompt.js", "app/html.js"]
+["app/index.html", "app/style.css", "app/main.js", "app/view.js", "app/commands.js", "app/highlight.js", "app/html.js", "app/agent.js", "app/ai.js", "app/tools.js", "app/prompt.js"]

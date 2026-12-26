@@ -36,6 +36,10 @@ async function answer(mock, request, response, url) {
   const turn = mock.script.shift() ?? { text: 'The script is empty.' }
   const send = data => response.write(`data: ${JSON.stringify(data)}\n\n`)
   response.writeHead(200, { 'content-type': 'text/event-stream' })
+  const pause = () => new Promise(resolve => setTimeout(resolve, turn.slow ?? 0))
+  await pause()
+  if (turn.thinking) { send({ choices: [{ delta: { reasoning: turn.thinking } }] }); await pause() }
+  if (turn.slow && turn.text) { send({ choices: [{ delta: { content: turn.text.slice(0, 40) } }] }); await pause(); turn.text = turn.text.slice(40) }
   if (turn.text) send({ choices: [{ delta: { content: turn.text } }] })
   for (const [index, [name, args]] of (turn.calls ?? []).entries()) {
     send({ choices: [{ delta: { tool_calls: [{ index, id: `call-${mock.requests.length}-${index}`, function: { name, arguments: JSON.stringify(args) } }] } }] })

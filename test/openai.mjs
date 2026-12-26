@@ -28,10 +28,10 @@ export function playOpenAI() {
     const token = init.headers.authorization
     seen.auth.push(token)
     if (seen.expired && token === 'Bearer SECRET-ACCESS-1') return json({ detail: 'expired' }, 401)
-    if (path === 'api/v1/models') return json({ models: [{ slug: 'gpt-test', display_name: 'GPT Test', visibility: 'list' }] })
+    if (path === 'api/v1/models') return json({ models: [{ slug: 'gpt-test', display_name: 'GPT Test', visibility: 'list', context_window: 1000, default_reasoning_level: 'low', supported_reasoning_levels: [{ effort: 'low' }, { effort: 'high' }] }] })
     seen.bodies.push(JSON.parse(init.body))
     const text = 'Hello from your plan.'
-    const events = [{ type: 'response.output_text.delta', delta: text }, { type: 'response.output_item.done', item: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text }] } }, { type: 'response.completed' }]
+    const events = [{ type: 'response.output_text.delta', delta: text }, { type: 'response.output_item.done', item: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text }] } }, { type: 'response.completed', response: { usage: { input_tokens: 100, output_tokens: 20 } } }]
     return new Response(events.map(event => `data: ${JSON.stringify(event)}\n\n`).join(''), { headers: { 'content-type': 'text/event-stream' } })
   }
   /** What the consent page does: send the browser back. */
