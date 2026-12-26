@@ -460,6 +460,7 @@ test('stopping gives back what was waiting, says so, and a draft survives a relo
   await page.keyboard.press('Escape')
   await agent().getByText('Stopped before the end.').waitFor()
   assert.equal(await agent().locator('#input').inputValue(), 'later')
+  await agent().locator('#stop').waitFor({ state: 'hidden' }) // it is shown a moment before it is saved
   await page.reload()
   await agent().getByText('Stopped before the end.').waitFor()
   assert.equal(await agent().locator('#input').inputValue(), 'later')
