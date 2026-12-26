@@ -192,7 +192,7 @@ function describe(model) {
   const efforts = LEVELS.filter(level => levels.includes(level))
   const usual = model.default_reasoning_level ?? effort?.default_level ?? (adaptive ? 'high' : 'medium')
   return {
-    id, label: model.display_name ?? model.name ?? id, efforts, effort: efforts.includes(usual) ? usual : efforts[0],
+    id, label: model.display_name ?? model.name ?? id, efforts, effort: efforts.includes(usual) ? usual : efforts[0] ?? null,
     context: model.context_window ?? model.context_length ?? model.max_context_length ?? model.max_input_tokens,
   }
 }
