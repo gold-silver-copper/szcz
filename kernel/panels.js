@@ -12,7 +12,9 @@ const link = (href, textContent) => h('a', { href, textContent, target: '_blank'
 const button = (textContent, onclick, props) => h('button', { type: 'button', textContent, onclick, ...props })
 
 export function focusAgent() {
-  document.querySelector('#stage iframe:not(.waiting)')?.contentDocument.querySelector('textarea, input:not([type=hidden]), [contenteditable]')?.focus({ preventScroll: true })
+  const page = document.querySelector('#stage iframe:not(.waiting)')?.contentDocument
+  const box = page?.querySelector('[autofocus]') ?? page?.querySelector('textarea, input:not([type=hidden]), [contenteditable]')
+  box?.focus({ preventScroll: true })
 }
 
 /** `attempt` runs something and closes the dialog, or shows what went wrong. */

@@ -47,18 +47,20 @@ export function playModel(account) {
 /** Types into the page and waits for the answer. Returns null, or what went wrong. */
 export async function rehearse({ el, play }, ms) {
   const { contentDocument: page, contentWindow: { Event, KeyboardEvent } } = el
-  const box = [...page.querySelectorAll('textarea, input, [contenteditable]')].find(box => {
+  const boxes = [...page.querySelectorAll('textarea, input, [contenteditable]')].filter(box => {
     const { width, height } = box.getBoundingClientRect()
     return !box.disabled && width > 20 && height > 5
   })
-  if (!box) return 'There is no visible text box left, so nobody could talk to you any more'
-  box['value' in box ? 'value' : 'textContent'] = 'Hello'
-  box.dispatchEvent(new Event('input', { bubbles: true }))
-  box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, bubbles: true, cancelable: true }))
-  await sleep(200)
-  if (!play.requests) box.form?.requestSubmit() // it may want a button
+  if (!boxes.length) return 'There is no visible text box left, so nobody could talk to you any more'
+  const enter = box => {
+    box['value' in box ? 'value' : 'textContent'] = 'Hello'
+    box.dispatchEvent(new Event('input', { bubbles: true }))
+    box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, bubbles: true, cancelable: true }))
+  }
+  // Not every box is for messages. If Enter does nothing in any of them, one may want its button.
+  for (const send of [enter, box => box.form?.requestSubmit()]) for (const box of boxes) if (!play.requests) { send(box); await sleep(200) }
   const shown = () => el.contentDocument?.body?.innerText ?? ''
   for (const end = performance.now() + ms; performance.now() < end; await sleep(30)) if (shown().includes(play.word)) return null
-  return `It starts, but cannot hold a conversation. A message was typed into the text box and sent with Enter, and ${
+  return `It starts, but cannot hold a conversation. A message was typed into each visible text box and sent with Enter, and ${
     play.requests ? `the model was asked ${play.requests === 1 ? 'once' : `${play.requests} times`}, but its answer never appeared` : 'the model was never asked'}. The page ended with:\n${shown().trim().slice(-400)}`
 }

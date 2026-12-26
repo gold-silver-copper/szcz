@@ -125,6 +125,23 @@ test('a version that cannot hold a conversation never goes live', async () => {
   }
 })
 
+test('another text box before the message box does no harm', async () => {
+  await open()
+  await connect()
+  server.mock.script = [
+    { calls: [['edit', { path: 'app/index.html', old_text: '<body>', new_text: '<body>\n<textarea id="pad" rows="3"></textarea>' }], ['apply', { note: 'Notes first' }]] },
+    { text: 'There is a pad.' },
+    { text: 'Still listening.' },
+  ]
+  await say('add a pad')
+  await agent().getByText('There is a pad.').waitFor()
+  assert.match(last(last(server.mock.requests).messages).content, /went live/)
+  await page.keyboard.type('hello')
+  await page.keyboard.press('Enter')
+  await agent().getByText('Still listening.').waitFor()
+  assert.equal(await agent().locator('#pad').inputValue(), '')
+})
+
 test('a test start that never finished is reported', async () => {
   await open()
   await connect()
