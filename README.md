@@ -16,7 +16,7 @@ npx github:gold-silver-copper/szcz
 
 It opens in your browser. Press **Continue with ChatGPT** once and you stay signed in.
 
-With an API key or OpenRouter, there is nothing to install: **[open szcz](https://grift.rs/szcz/)**.
+With an API key or OpenRouter, there is nothing to install: **[open szcz](https://mogy.la/szcz/)**.
 
 ## What powers it
 
@@ -43,7 +43,7 @@ The agent runs code in the page, on the same origin as the kernel. That is what 
 
 - ChatGPT tokens are kept in `~/.config/szcz/chatgpt.json`, readable only by you. The page and the agent never see them, but the agent can spend your plan. Set a limit in [ChatGPT settings](https://chatgpt.com/settings/usage).
 - The local server listens on `127.0.0.1` only and refuses requests from other websites. Other programs on your computer can reach it.
-- API keys are kept in `localStorage`, which every other page on the same origin (here, all of grift.rs) can read.
+- API keys are kept in `localStorage`, which every other page on the same origin (here, all of mogy.la) can read.
 - Your files and chats stay in your browser. Messages go to the provider you chose and nowhere else.
 
 ## Tests
